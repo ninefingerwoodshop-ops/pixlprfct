@@ -35,7 +35,10 @@ test('people with a file open see each other in any editing mode and can follow 
   const viewOf=async name=>{const user=name==='Simulated Owner'?f.owner.user.id:f.viewer.user.id,[row]=await f.db.query('SELECT state FROM document_presence WHERE document_id=? AND user_id=? AND expires_at>?',[id,user,Date.now()]);return row?JSON.parse(row.state).view:null;};
   // The owner zooms in and pans; what the viewer shows comes to contain the owner's whole view, scaled to the viewer's smaller canvas.
   const canvas=await owner.locator('#canvas').boundingBox();await owner.mouse.move(canvas.x+500,canvas.y+400);
+  await expect.poll(()=>viewOf('Simulated Owner')).not.toBeNull();const start=await viewOf('Simulated Owner');
   await owner.keyboard.down('Control');await owner.mouse.wheel(0,-400);await owner.keyboard.up('Control');await owner.mouse.wheel(120,80);
+  // Wait until the owner's zoom and pan have reached the server and settled, so a busy machine cannot compare against the view from before them.
+  let last=null;await expect.poll(async()=>{const now=await viewOf('Simulated Owner'),settled=now&&now.width<start.width&&JSON.stringify(now)===JSON.stringify(last);last=now;return settled;},{intervals:[400],timeout:15000}).toBe(true);
   await expect.poll(async()=>{const a=await viewOf('Simulated Owner'),b=await viewOf('Simulated Viewer');if(!a||!b)return 'waiting';
    const inside=b.x<=a.x+1&&b.y<=a.y+1&&b.x+b.width>=a.x+a.width-1&&b.y+b.height>=a.y+a.height-1,centred=Math.abs((a.x+a.width/2)-(b.x+b.width/2))<2&&Math.abs((a.y+a.height/2)-(b.y+b.height/2))<2,tight=Math.abs(b.width-a.width)<2||Math.abs(b.height-a.height)<2;
    return inside&&centred&&tight?'following':JSON.stringify([a,b]);},{timeout:15000}).toBe('following');
