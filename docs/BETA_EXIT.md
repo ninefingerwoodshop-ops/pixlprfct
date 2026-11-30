@@ -2,7 +2,8 @@
 
 Drafted 2026-11-14; gate status updated 2026-11-30. **Draft for the owner's
 decision; not yet adopted.** The current release candidate is `0.1.1-alpha.23`,
-built from `main` at `907dcac` (local build, not yet published). This page defines
+built from `main` plus the Figma presence and Share fixes at `00824bc` (local
+build, not yet published). This page defines
 what "beta" promises and the evidence required before the alpha label is dropped.
 The status column records evidence; it does not adopt this page or declare beta.
 
@@ -44,8 +45,8 @@ this list.
 | # | Gate | Passing evidence | Status 2026-11-30 |
 | --- | --- | --- | --- |
 | 1 | Scope statement | This page adopted by the owner; README and site carry the same limits | Draft |
-| 2 | Release candidate | One build containing everything on `main`; full gates in [RELEASE_ACCEPTANCE.md](RELEASE_ACCEPTANCE.md) recorded against the installed build | Partly passed: alpha.23 source gates pass and the signed build is installed on this Mac. Not recorded: live Figma comparison for UI changed since alpha.22 (#90, #91). The sleep probe was skipped (gate 3) |
-| 3 | Reliability | `npm run test:sleep` passes with a real OS sleep/wake (B23); 727-layer latency re-measured on the candidate against the 100 ms p95 gate (B33); automated CI runs tests on every PR | Partly passed: CI runs build, unit tests, lint and types on every PR (#95; the browser suite runs by hand); latency 48.9 ms p95 on alpha.23. Real sleep/wake skipped by owner decision (2026-11-30); B23 stays open |
+| 2 | Release candidate | One build containing everything on `main`; full gates in [RELEASE_ACCEPTANCE.md](RELEASE_ACCEPTANCE.md) recorded against the installed build | Partly passed: alpha.23 source gates pass and the signed build is installed on this Mac. Presence (#90) and share links (#91) were compared with Figma and mostly fixed; smaller differences stay open as B46 and B47, and follow mode needs a second Figma account. The sleep probe was skipped (gate 3) |
+| 3 | Reliability | `npm run test:sleep` passes with a real OS sleep/wake (B23); 727-layer latency re-measured on the candidate against the 100 ms p95 gate (B33); automated CI runs tests on every PR | Partly passed: CI runs build, unit tests, lint and types on every PR (#95; the browser suite runs by hand); latency 57.6 ms p95 on the rebuilt alpha.23. Real sleep/wake skipped by owner decision (2026-11-30); B23 stays open |
 | 4 | Human pilot | 3-5 designers named and working on copies of real files under [PILOT_PLAN.md](PILOT_PLAN.md). The beta period is the pilot; its expansion criteria gate leaving beta, not entering it | Not started |
 | 5 | Distribution | Notarized Mac build passes `scripts/desktop/release-check.mjs` and is run interactively on real hardware; the local-only browser editor is published at a permanent public address. Windows stays a labelled preview until it is signed or Store-signed (owner decision, 2026-11-15) | Partly passed: alpha.23 is notarized, passes the release check, and is installed and launched on this Apple silicon Mac (Intel untested; not yet published). Browser editor address not chosen |
 

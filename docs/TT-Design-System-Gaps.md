@@ -6,13 +6,18 @@ Last updated: 2026-11-30
 ## Release candidate alpha.23 — 2026-11-30 (local build, not published)
 
 - `0.1.1-alpha.23` is built from `main` (`907dcac`), signed, notarized, and
-  installed on this Mac in place of alpha.21. Gates and evidence are in
+  installed on this Mac in place of alpha.21. It was rebuilt and reinstalled at
+  `00824bc` with the presence and Share fixes below. Gates and evidence are in
   `RELEASE_ACCEPTANCE.md`; beta gate status is in `BETA_EXIT.md`.
 - B33: the isolated 727-layer latency gate passes on the candidate at 48.9 ms
   p95 / 47.2 ms median. B33 stays open for the broader frame-time objective.
 - B23: the real OS sleep/wake probe was skipped by owner decision; this Mac can't
   be put to sleep for it. Beta may proceed without it. B23 stays open as a known
   risk, not resolved.
+- Live Figma comparison for presence (#90) and share links (#91): both differed
+  from Figma (new entries B46 and B47). Most differences are fixed in `0c64c5b`,
+  including a working Spotlight me; the rest stay open under B46 and B47. Follow
+  mode couldn't be compared with one Figma account.
 - No gap entries are closed by this checkpoint.
 
 ## Library import and responsiveness follow-up — 2026-10-30
@@ -303,6 +308,13 @@ Last updated: 2026-11-30
 - [x] ~~**Add another published library to the project already being edited, from PixlPrfct or Figma.**~~
   - B39 — Resolution (2026-10-30, local): device/workspace discovery, portable `.pixllib` releases, Add to file, protected linked assets, updates and import into existing local projects implemented. Figma `.fig` imports retain supported components/variant sets/variables/styles as snapshots. Real Capwah import: 46 masters, 11 sets, 15 variables and 12 styles; manual add/placement plus four browser library scenarios pass. Existing document/page/artwork and saves survive import and updates.
   - Boundaries: no live Figma catalog/URL sync; raw Figma/Pixl reimports create separate snapshots. Native Figma nested instances detach and exposed properties/slots/mixed text have disclosed limitations. Shared projects require an external file to be imported/published as a source in that workspace before consumption. These are explicit workflow limits, not cross-workspace permission bypasses.
+
+- [ ] **Presence and follow don't match Figma's multiplayer UI.**
+  - B46 — Observed (2026-11-30, alpha.23 source vs live Figma at 1800 × 902): the avatar group sits below PixlPrfct's 32 px Inspector title bar. Avatars use two-letter initials and lack Figma's round chevron. The people popover is #2c2c2c with a 1 px border, a 12 px radius, 16 px insets, coloured dots and grey weight-400 names; Figma's is #1e1e1e, 13 px radius, with 24 px avatars and white names. The popover isn't centred under the avatar, and there are no Spotlight or audio actions. Follow mode, other people's avatar order and Spotlight need a second Figma account to inspect. See `FIGMA_UI_REFERENCE.md`.
+  - Partial resolution (2026-11-30, release branch `0c64c5b`, local and not installed until the alpha.23 rebuild): one-letter avatars, Figma's chevron on your own avatar, Figma's popover (224 px, #1e1e1e, 13 px radius, 8 and 4/8 px insets, 32 px rows, centred 8 px below), and a working Spotlight me. Re-measured at 1800 × 902; unit and browser tests cover Spotlight. Still open: the 32 px Inspector title bar offset, the audio button, the #0d99ff accent, and follow mode, others' order and Spotlight banners, which need a second Figma account to compare.
+- [ ] **Share links use a PixlPrfct-specific panel instead of Figma's link-access row and Share settings page.**
+  - B47 — Observed (2026-11-30, alpha.23 source vs live Figma): Figma puts link access in Who has access ("Anyone · can view ›"), which opens a Share settings page with a Who can access dropdown, View or Edit, a password option and Cancel / Save; Copy link sits in the header. PixlPrfct shows a separate bordered Link sharing card with the link and Copy, Replace and Turn off buttons. The dialog frame and type also differ: 12 vs 13 px radius, a 1 px border, 12 vs 11 px text, 48 vs about 32 px rows, and no invite field. PixlPrfct's link rules (sign-in required, view only, Joined by link, Replace) are extensions that need a Figma-shaped place. See `FIGMA_UI_REFERENCE.md`.
+  - Partial resolution (2026-11-30, release branch `0c64c5b`, local): link access is now the first row of Who has access, and it opens a Share settings page (Who can access, What can they do, Cancel / Save) that also holds the link, Replace and Joined by link. The dialog has Figma's frame, 11 px type, header and row geometry, and access changes apply when chosen. Re-measured at 1800 × 902; the share-link, team and live-editing browser tests cover the flows. Still open: no invite field or second card, and no password or advanced options. The app-wide control and dialog values still differ from Figma in other dialogs.
 
 ### Current remaining verification notes
 
