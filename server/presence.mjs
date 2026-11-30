@@ -10,11 +10,13 @@ const finite=(...values)=>values.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e9);
 export const PRESENCE_TTL=10000,PRESENCE_LIMIT=100;
 // Only the fields below are stored, so one client cannot plant anything else in another's page.
 export function presenceState(value){
- const cursor=value?.cursor??null,view=value?.view??null,following=value?.following??null;
+ const cursor=value?.cursor??null,view=value?.view??null,following=value?.following??null,spotlight=value?.spotlight??false;
  if(cursor&&(!Number.isSafeInteger(cursor.page)||!finite(cursor.x,cursor.y)))throw new DocumentError(400,'Invalid cursor.');
  if(view&&(!Number.isSafeInteger(view.page)||!finite(view.x,view.y,view.width,view.height)||view.width<=0||view.height<=0))throw new DocumentError(400,'Invalid view.');
  if(following!==null&&!uuid(following))throw new DocumentError(400,'Invalid person to follow.');
- return {cursor:cursor?{page:cursor.page,x:cursor.x,y:cursor.y}:null,view:view?{page:view.page,x:view.x,y:view.y,width:view.width,height:view.height}:null,following};
+ if(typeof spotlight!=='boolean')throw new DocumentError(400,'Invalid spotlight.');
+ // Spotlight me: kept only while on, so everyone else in the file follows this window.
+ return {cursor:cursor?{page:cursor.page,x:cursor.x,y:cursor.y}:null,view:view?{page:view.page,x:view.x,y:view.y,width:view.width,height:view.height}:null,following,...spotlight?{spotlight:true}:{}};
 }
 export function presence(db,collaboration,engine,now=Date.now){
  const ignored=engine==='mysql'?'INSERT IGNORE':engine==='sqlite'?'INSERT OR IGNORE':'INSERT',suffix=engine==='postgres'?' ON CONFLICT (id) DO NOTHING':'';

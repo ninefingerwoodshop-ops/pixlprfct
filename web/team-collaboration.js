@@ -24,8 +24,8 @@ export function installTeamCollaboration({session,reload,getDocument,selection,s
  const model=new TeamSession({session,request:cloudRequest,reload,changed:()=>{render();changed();}});
  const people=el('div','team-presence'),cursors=el('div','team-cursors');people.setAttribute('aria-label','People in this file');document.querySelector('.right-panel .inspector-top').prepend(people);document.getElementById('workspace').append(cursors);let cursor=null;
  // Everyone with this file open, in any editing mode; following one of them moves this view with theirs.
- const follow=el('div','team-follow'),followLabel=el('span'),followStop=el('button',null,'Stop');follow.hidden=true;follow.setAttribute('role','status');followStop.type='button';followStop.onclick=()=>presence.stop();follow.append(followLabel,followStop);document.getElementById('workspace').append(follow);
- let glide=0;const presence=new Presence({call:(path,options)=>model.call(path,options),local:()=>({cursor,view:view()}),changed:renderPresence,left:()=>toast('The person you were following left the file.')});
+ const follow=el('div','team-follow'),followLabel=el('span'),followStop=el('button',null,'Stop');follow.hidden=true;follow.setAttribute('role','status');followStop.type='button';followStop.onclick=()=>{if(presence.following)presence.stop();else{presence.spotlightMe(false);beatLoop();}};follow.append(followLabel,followStop);document.getElementById('workspace').append(follow);
+ let glide=0;const presence=new Presence({call:(path,options)=>model.call(path,options),local:()=>({cursor,view:view()}),changed:renderPresence,left:()=>toast('The person you were following left the file.'),spotlit:person=>toast(person.name+' is spotlighting. You are following them.')});
  const live=new LiveSession({session,model,apply:applyRemote,busy,reserve:(a,b)=>editor?.reserve_ids(a,b),changed:()=>{render();changed();},cursor:()=>cursor});model.live=live;
  const standardSave=({id,revision,body})=>session.request('/'+id,{method:'PUT',headers:{...model.headers(),'if-match':String(revision)},body});
  session.save=value=>live.active()?live.save(value):standardSave(value);session.receive=(data,body)=>live.active()?live.receive(data,body):body;
@@ -38,33 +38,40 @@ export function installTeamCollaboration({session,reload,getDocument,selection,s
  let drawnPeople='';
  function renderPresence(){
   // Redrawn only when who is here or who is followed changes, so a focused avatar keeps its focus between heartbeats.
-  const signature=JSON.stringify([model.id,presence.following,presence.people.map(p=>[p.client,p.name,p.mine])]);if(signature===drawnPeople)return;drawnPeople=signature;
+  const signature=JSON.stringify([model.id,presence.following,presence.spotlight,presence.people.map(p=>[p.client,p.name,p.mine,!!p.spotlight])]);if(signature===drawnPeople)return;drawnPeople=signature;
   people.replaceChildren();people.hidden=!model.id||!presence.people.length;
-  const leader=presence.leader();follow.hidden=!leader;document.getElementById('workspace').classList.toggle('team-following',!!leader);
+  const leader=presence.leader(),mine=presence.people.find(p=>p.mine),spotlighting=presence.spotlight&&mine;
+  follow.hidden=!leader&&!spotlighting;document.getElementById('workspace').classList.toggle('team-following',!!leader);
   if(leader){for(const node of [follow,document.getElementById('workspace')])node.style.setProperty('--team-person',personColor(leader.client));followLabel.textContent='Following '+leader.name;followStop.setAttribute('aria-label','Stop following '+leader.name);}
+  else if(spotlighting){follow.style.setProperty('--team-person',personColor(mine.client));followLabel.textContent='You are spotlighting';followStop.setAttribute('aria-label','Stop spotlight');}
   // The person being followed first, then everyone else, yourself last; past four, the rest sit behind a count.
-  const mine=presence.people.find(p=>p.mine),others=presence.others().sort((a,b)=>(b.client===presence.following)-(a.client===presence.following)),shown=others.slice(0,MAX_AVATARS),more=others.length-shown.length;
+  const others=presence.others().sort((a,b)=>(b.client===presence.following)-(a.client===presence.following)),shown=others.slice(0,MAX_AVATARS),more=others.length-shown.length;
   const avatar=p=>{
-   const b=el('button','team-avatar',initials(p.name)),following=presence.following===p.client;b.type='button';b.style.setProperty('--team-person',personColor(p.client));b.title=p.mine?p.name+' (You)':(following?'Stop following ':'Follow ')+p.name;b.setAttribute('aria-label',b.title);
-   if(p.mine)b.onclick=showPeople;else{b.setAttribute('aria-pressed',String(following));b.onclick=()=>toggleFollow(p);}
-   return b;
+   const b=el('button','team-avatar',initials(p.name)),following=presence.following===p.client;b.type='button';b.style.setProperty('--team-person',personColor(p.client));b.title=(following?'Stop following ':'Follow ')+p.name;b.setAttribute('aria-label',b.title);
+   b.setAttribute('aria-pressed',String(following));b.onclick=()=>toggleFollow(p);return b;
   };
   people.append(...shown.map(avatar));
   if(more>0){const rest=el('button','team-avatar team-avatar-more','+'+more);rest.type='button';rest.title=`${more} more ${more===1?'person':'people'}`;rest.setAttribute('aria-label',rest.title);rest.onclick=showPeople;people.append(rest);}
-  if(mine)people.append(avatar(mine));
+  // Your own avatar and Figma's round chevron open the list of people and Spotlight me.
+  if(mine){const self=el('button','team-self'),chevron=el('span','team-self-chevron');chevron.innerHTML=icon('chevron-down');self.type='button';self.title=mine.name+' (You)';self.setAttribute('aria-label',self.title);self.setAttribute('aria-haspopup','dialog');self.append(face(mine),chevron);self.onclick=showPeople;people.append(self);}
  }
+ const face=p=>{const f=el('span','team-face',initials(p.name));f.style.setProperty('--team-person',personColor(p.client));f.setAttribute('aria-hidden','true');return f;};
  const MAX_AVATARS=4;
  function toggleFollow(p){if(presence.following===p.client)presence.stop();else{presence.follow(p.client);beatLoop();}}
- // Everyone in the file by name; anyone but yourself can be followed from here too.
+ // You, with Spotlight me, then everyone else; anyone but yourself can be followed from here too.
  function showPeople(event){
   const existing=document.querySelector('.team-people-popover');if(existing){existing.close();return;}
-  const pop=el('dialog','team-people-popover');pop.setAttribute('aria-label','People in this file');
-  for(const person of [...presence.others(),...presence.people.filter(p=>p.mine)]){
-   const row=el('p'),dot=el('span','team-person-dot'),name=el('span',null,person.name+(person.mine?' (You)':''));dot.style.background=personColor(person.client);row.append(dot,name);
-   if(!person.mine){const following=presence.following===person.client,b=el('button',null,following?'Stop following':'Follow');b.type='button';b.setAttribute('aria-label',(following?'Stop following ':'Follow ')+person.name);b.onclick=()=>toggleFollow(person);row.append(b);}
-   pop.append(row);
-  }
-  const r=event.currentTarget.getBoundingClientRect();pop.style.left=Math.max(8,Math.min(innerWidth-248,r.left))+'px';pop.style.top=(r.bottom+8)+'px';pop.onclick=()=>pop.close();pop.addEventListener('close',()=>pop.remove());document.body.append(pop);pop.showModal();
+  const pop=el('dialog','team-people-popover'),list=el('div','team-people-list');pop.id='team-people';pop.setAttribute('aria-label','People in this file');pop.append(list);
+  const row=person=>{
+   const line=el('p','team-people-row');line.append(face(person),el('span','team-people-name',person.name+(person.mine?' (You)':'')));
+   if(!person.mine){const following=presence.following===person.client,b=el('button','team-people-follow',following?'Stop following':'Follow');b.type='button';b.setAttribute('aria-label',(following?'Stop following ':'Follow ')+person.name);b.onclick=()=>toggleFollow(person);line.append(b);}
+   return line;
+  };
+  const mine=presence.people.find(p=>p.mine);
+  if(mine){list.append(row(mine));const actions=el('div','team-people-actions'),spotlight=el('button','primary',presence.spotlight?'Stop spotlight':'Spotlight me');spotlight.type='button';spotlight.onclick=()=>{presence.spotlightMe(!presence.spotlight);beatLoop();};actions.append(spotlight);list.append(actions);}
+  for(const person of presence.others())list.append(row(person));
+  // Centred under the avatar, 8 px below it, as in Figma.
+  const r=event.currentTarget.getBoundingClientRect();pop.style.left=Math.max(8,Math.min(innerWidth-232,r.left+r.width/2-112))+'px';pop.style.top=(r.bottom+8)+'px';pop.onclick=()=>pop.close();pop.addEventListener('close',()=>pop.remove());document.body.append(pop);pop.showModal();
  }
  function positionCursors(){cursors.replaceChildren();if(!model.id)return;const page=activePage();for(const p of presence.others().filter(p=>p.cursor?.page===page)){const xy=screenPoint?.(p.cursor);if(!xy)continue;const node=el('div','team-cursor'),color=personColor(p.client);node.style.transform=`translate(${xy.x}px,${xy.y}px)`;node.style.setProperty('--team-person',color);node.innerHTML=`<svg width="16" height="20" viewBox="0 0 16 20"><path d="M1 1L14 12L8 13L5 19Z" fill="${color}" stroke="white"/></svg>`;node.append(el('span',null,p.name));cursors.append(node);}}
  // Show what the followed person sees: their page, with their view fitted whole into this canvas.
@@ -124,25 +131,73 @@ export function installTeamCollaboration({session,reload,getDocument,selection,s
    reviewList.append(row);
   }
  }
+ // The Share dialog, laid out as Figma's: who has access, with link access as a row that opens Share settings.
  async function sharing(){
-  const state=await model.call('/sharing'),id=model.id,dialog=el('dialog','team-share');dialog.id='team-share';dialog.setAttribute('aria-label','Share file');const header=el('header'),h=el('strong',null,'Share '+getDocument().name),done=button('',()=>dialog.close(),'team-icon');done.innerHTML=icon('close');done.setAttribute('aria-label','Close sharing');header.append(h,button('Copy link',async()=>{await navigator.clipboard.writeText(location.href);toast('File link copied');}),done);const content=el('div','team-share-content');content.append(el('p',null,'Workspace members need to sign in to open this file.'));
-  // A link for people outside the workspace: they sign in, then may view this one file.
-  const linkBox=el('section','team-link');linkBox.setAttribute('aria-label','Link sharing');content.append(linkBox);
-  const drawLink=link=>{
-   linkBox.replaceChildren(el('strong',null,'Link sharing'),el('p',null,link.enabled?'Anyone who has this link and signs in can view this file. They cannot edit, comment or see the rest of the workspace.':'Off. Only workspace members can open this file.'));
-   const row=el('div','team-link-actions'),change=action=>async()=>{if(model.id!==id)throw new Error('The active file changed.');drawLink(await model.call('/link',{method:'POST',body:JSON.stringify(action)}));};
-   if(link.enabled){const field=el('input');field.readOnly=true;field.value=link.url;field.setAttribute('aria-label','Share link');field.onfocus=()=>field.select();linkBox.append(field);row.append(button('Copy share link',async()=>{await navigator.clipboard.writeText(link.url);toast('Share link copied');},'primary'));}
-   if(link.manage){if(link.enabled)row.append(button('Replace link',async()=>{if(await confirmDestructive({title:'Replace this link?',message:['The current link stops working and ',{strong:link.guests.length===1?'1 person':link.guests.length+' people'},' who joined through it lose access.'],confirm:'Replace link',tone:'primary'}))await change({action:'replace'})();}),button('Turn off link',async()=>{if(await confirmDestructive({title:'Turn off link sharing?',message:['The link stops working and ',{strong:link.guests.length===1?'1 person':link.guests.length+' people'},' who joined through it lose access.'],confirm:'Turn off link'}))await change({action:'disable'})();}));else row.append(button('Create share link',change({action:'create'}),'primary'));}
-   linkBox.append(row);
-   if(link.manage&&link.guests.length){linkBox.append(el('strong',null,'Joined by link'));for(const guest of link.guests){const person=el('div','team-person'),name=el('span',null,guest.name);name.append(el('small',null,guest.email));const remove=button('Remove',change({action:'remove',userId:guest.id}));remove.setAttribute('aria-label','Remove '+guest.name);person.append(name,remove);linkBox.append(person);}}
+  const id=model.id,same=()=>{if(model.id!==id)throw new Error('The active file changed.');};
+  let state=await model.call('/sharing'),link=await model.call('/link');
+  const dialog=el('dialog','team-share');dialog.id='team-share';dialog.setAttribute('aria-label','Share file');
+  const closer=()=>{const b=button('',()=>dialog.close(),'team-icon');b.innerHTML=icon('close');b.setAttribute('aria-label','Close sharing');return b;};
+  const people=(name,detail,color)=>{const f=el('span','team-face',initials(name));f.style.setProperty('--team-person',color);f.setAttribute('aria-hidden','true');const label=el('span','team-person-name',name);if(detail)label.append(el('small',null,detail));return [f,label];};
+  const glyph=name=>{const g=el('span','team-access-icon');g.innerHTML=icon(name);g.setAttribute('aria-hidden','true');return g;};
+  const main=el('div','team-share-page'),settings=el('div','team-share-page');settings.hidden=true;
+  // Copy link copies the share link while link sharing is on, and the file's own address otherwise.
+  const copy=button('',async()=>{await navigator.clipboard.writeText(link.enabled?link.url:location.href);toast(link.enabled?'Share link copied':'File link copied');},'team-share-copy');
+  const mainHeader=el('header');mainHeader.append(el('h2',null,'Share this file'),copy,closer());
+  const list=el('div','team-share-content');main.append(mainHeader,list);
+  let defaults=null,mode=null,overrides={...state.overrides};
+  // Access changes apply as soon as they are chosen, as in Figma.
+  const apply=async()=>{same();await session.flush();state=await model.call('/sharing',{method:'PUT',headers:{'if-match':String(state.revision)},body:JSON.stringify({defaultRole:defaults.value,overrides,editingMode:mode.value})});overrides={...state.overrides};await model.accept(state);toast('File access updated');};
+  // A refused change redraws the list from the server, so it never shows a role that was not saved.
+  const applyOnChange=(select,before=()=>{})=>{select.onchange=()=>{before();run(async()=>{try{await apply();}catch(error){state=await model.call('/sharing').catch(()=>state);overrides={...state.overrides};drawMain();throw error;}});};};
+  const drawMain=()=>{
+   copy.innerHTML=icon('link')+'<span>Copy link</span>';copy.setAttribute('aria-label',link.enabled?'Copy share link':'Copy file link');
+   list.replaceChildren(el('h2','team-share-label','Who has access'));
+   const access=el(link.manage?'button':'div','team-access-row');access.setAttribute('aria-label','Link access: '+(link.enabled?'Anyone with the link can view':'Only workspace members'));
+   access.append(glyph(link.enabled?'globe':'lock'),el('span','team-person-name',link.enabled?'Anyone with the link':'Only workspace members'),el('span','team-access-role',link.enabled?'can view':''));
+   if(link.manage){access.type='button';const chevron=glyph('chevron-right');chevron.className='team-access-chevron';access.append(chevron);access.onclick=()=>{main.hidden=true;settings.hidden=false;drawSettings(link.enabled?'link':'members');};}
+   list.append(access);
+   defaults=el('select');defaults.setAttribute('aria-label','Default workspace access');for(const [v,name]of Object.entries(roleNames).filter(([v])=>v!=='owner'))defaults.append(new Option(name,v));defaults.value=state.defaultRole??state.role;defaults.disabled=!state.manage;applyOnChange(defaults);
+   if(state.manage){const row=el('label','team-person');row.append(glyph('users'),el('span','team-person-name','Workspace members'),defaults);list.append(row);}
+   mode=el('select');mode.setAttribute('aria-label','Editing mode');mode.append(new Option('Hand off editing','handoff'),new Option('Edit together','live'));mode.value=state.editingMode;mode.disabled=!state.manage;applyOnChange(mode);
+   const modeRow=el('label','team-person');modeRow.append(glyph('pencil'),el('span','team-person-name','Editing mode'),mode);list.append(modeRow);
+   for(const m of state.members??[]){
+    const row=el('label','team-person'),role=el('select');role.setAttribute('aria-label','Access for '+m.name);for(const [v,label]of Object.entries(roleNames).filter(([v])=>v!=='owner'||m.role==='owner'))role.append(new Option(label,v));role.value=m.role;role.disabled=m.role==='owner'||!state.manage;
+    applyOnChange(role,()=>{overrides[m.id]=role.value;});
+    row.append(...people(m.name,m.email,personColor(m.id)),role);list.append(row);
+   }
+   if(!state.manage)list.append(el('p','team-share-help','Your access: '+roleNames[state.role]));
   };
-  drawLink(await model.call('/link'));
-  const defaults=el('select');defaults.setAttribute('aria-label','Default workspace access');for(const [v,name]of Object.entries(roleNames).filter(([v])=>v!=='owner'))defaults.append(new Option(name,v));defaults.value=state.defaultRole??state.role;defaults.disabled=!state.manage;
-  content.append(el('strong',null,'Who has access'));const defaultRow=el('label','team-person');defaultRow.append(el('span',null,'Workspace members'),defaults);if(state.manage)content.append(defaultRow);
-  const mode=el('select');mode.setAttribute('aria-label','Editing mode');mode.append(new Option('Hand off editing','handoff'),new Option('Edit together','live'));mode.value=state.editingMode;mode.disabled=!state.manage;const modeRow=el('label','team-person');modeRow.append(el('span',null,'Editing mode'),mode);content.append(modeRow);
-  const overrides={...state.overrides};for(const m of state.members??[]){const row=el('label','team-person'),name=el('span',null,m.name),email=el('small',null,m.email);name.append(email);const role=el('select');role.setAttribute('aria-label','Access for '+m.name);for(const [v,label]of Object.entries(roleNames).filter(([v])=>v!=='owner'||m.role==='owner'))role.append(new Option(label,v));role.value=m.role;role.disabled=m.role==='owner'||!state.manage;role.onchange=()=>{overrides[m.id]=role.value;};row.append(name,role);content.append(row);}
-  if(!state.manage)content.append(el('p',null,'Your access: '+roleNames[state.role]));
-  const footer=el('footer');if(state.manage)footer.append(button('Save access',async()=>{if(model.id!==id)throw new Error('The active file changed.');await session.flush();await model.accept(await model.call('/sharing',{method:'PUT',headers:{'if-match':String(state.revision)},body:JSON.stringify({defaultRole:defaults.value,overrides,editingMode:mode.value})}));dialog.close();toast('File access updated');},'primary'));footer.append(button('Done',()=>dialog.close()));dialog.append(header,content,footer);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('keydown',e=>e.stopPropagation());document.body.append(dialog);dialog.showModal();
+  // Share settings: who the link lets in. The link itself, Replace and Joined by link are PixlPrfct's additions.
+  const post=async action=>{same();link=await model.call('/link',{method:'POST',body:JSON.stringify(action)});};
+  const back=()=>{settings.hidden=true;main.hidden=false;drawMain();main.querySelector('.team-access-row')?.focus();};
+  const drawSettings=choice=>{
+   const head=el('header'),backButton=button('',back,'team-icon');backButton.innerHTML=icon('chevron-left');backButton.setAttribute('aria-label','Back');head.append(backButton,el('h2',null,'Share settings'),closer());
+   const body=el('div','team-share-content team-share-settings'),who=el('select');who.setAttribute('aria-label','Who can access');who.append(new Option('Only workspace members','members'),new Option('Anyone with the link','link'));who.value=choice;who.onchange=()=>drawSettings(who.value);
+   body.append(el('h2','team-share-heading','Who can access'),who,el('p','team-share-help',choice==='link'?'Anyone who has the link and signs in can view this file. Workspace members keep their own access.':'Only people in this workspace can open this file.'));
+   if(choice==='link'){
+    const what=el('fieldset','team-share-choices');what.append(el('legend',null,'What can they do'));
+    for(const [value,label,available]of [['view','View',true],['edit','Edit',false]]){const option=el('label'),radio=el('input');radio.type='radio';radio.name='team-link-role';radio.value=value;radio.checked=available;radio.disabled=!available;option.append(radio,el('span',null,label));what.append(option);}
+    what.append(el('p','team-share-help','Can view this file. People who join by link cannot edit or comment.'));body.append(what);
+   }
+   if(choice==='link'&&link.enabled){
+    const section=el('section','team-share-section'),field=el('input');section.setAttribute('aria-label','Link sharing');field.readOnly=true;field.value=link.url;field.setAttribute('aria-label','Share link');field.onfocus=()=>field.select();
+    section.append(el('h2','team-share-heading','Link'),field);
+    if(link.manage)section.append(button('Replace link',async()=>{if(await confirmDestructive({title:'Replace this link?',message:['The current link stops working and ',{strong:link.guests.length===1?'1 person':link.guests.length+' people'},' who joined through it lose access.'],confirm:'Replace link',tone:'primary'})){await post({action:'replace'});drawSettings('link');toast('Link replaced');}},'team-share-text'));
+    body.append(section);
+   }
+   if(link.manage&&link.guests.length){
+    const joined=el('section','team-share-section');joined.setAttribute('aria-label','Joined by link');joined.append(el('h2','team-share-heading','Joined by link'));
+    for(const guest of link.guests){const row=el('div','team-person'),remove=button('Remove',async()=>{await post({action:'remove',userId:guest.id});drawSettings(who.value);},'team-share-text');remove.setAttribute('aria-label','Remove '+guest.name);row.append(...people(guest.name,guest.email,personColor(guest.id)),remove);joined.append(row);}
+    body.append(joined);
+   }
+   const footer=el('footer'),save=button('Save',async()=>{
+    if(who.value==='link'&&!link.enabled){await post({action:'create'});toast('Link sharing is on');}
+    else if(who.value==='members'&&link.enabled){if(!await confirmDestructive({title:'Turn off link sharing?',message:['The link stops working and ',{strong:link.guests.length===1?'1 person':link.guests.length+' people'},' who joined through it lose access.'],confirm:'Turn off link'}))return;await post({action:'disable'});toast('Link sharing is off');}
+    back();
+   },'primary');save.disabled=(who.value==='link')===link.enabled;footer.append(button('Cancel',back),save);
+   settings.replaceChildren(head,body,footer);
+  };
+  drawMain();dialog.append(main,settings);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('keydown',e=>e.stopPropagation());document.body.append(dialog);dialog.showModal();
  }
  share.onclick=()=>run(sharing);
  const context=()=>{const id=shared?session.active?.id??null:null;if(id!==commentFile){replyDrafts.clear();comments=[];textarea.value='';commentId=crypto.randomUUID();commentFile=id;}return model.context(id);};
