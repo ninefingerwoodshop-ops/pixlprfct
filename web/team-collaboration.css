@@ -2,16 +2,69 @@
 
 .team-shared .inspector-top #export{display:none}
 
-#team-share.team-share{padding:0!important;--ui-text:12px}
-#team-share .team-person{display:flex!important;margin:0;min-height:48px}
-#team-share .team-person>.inspector-select-trigger{width:132px;flex:0 0 132px;margin-top:0!important;background:transparent}
-#team-share header{padding:0 16px}
+/* Share dialog, measured against live Figma on 2026-11-30: 480 px, 13 px radius, Figma's elevation and 11 px type. */
+#team-share.team-share{padding:0!important;--ui-text:11px;border:0;border-radius:13px;box-shadow:0 3px 5px #00000059,inset 0 0 .5px #ffffff59,0 10px 24px #00000073,inset 0 .5px 0 #ffffff14;font:450 11px/16px Inter,Arial,sans-serif;color:#fff}
+#team-share .team-share-page[hidden]{display:none}
+#team-share header{height:40px;padding:0 8px 0 16px;gap:8px;border-bottom:1px solid #444}
+#team-share header:has(>.team-icon:first-child){padding-left:8px}
+#team-share header h2{flex:1;margin:0;font:550 11px/16px Inter,sans-serif;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#team-share header .team-icon+h2{font-weight:500}
+#team-share button{font-size:11px}
+#team-share .team-share-copy{display:inline-flex;align-items:center;height:24px;min-height:24px;padding:0 4px 0 0;border:0;border-radius:5px;background:transparent;color:#7cc4f8;font:inherit;cursor:pointer}
+#team-share .team-share-copy svg{width:12px;height:12px;margin:6px}
+#team-share .team-share-copy:is(:hover,:focus-visible){background:#ffffff0f}
+#team-share .team-icon{width:24px!important;height:24px;padding:4px!important;min-height:24px!important;border-radius:5px;color:#fff}
+#team-share .team-share-content{padding:8px 16px 10px;max-height:65vh;overflow:auto}
+#team-share h2.team-share-label{margin:4px 0 6px;font:550 11px/16px Inter,sans-serif;color:#ffffffb2}
+#team-share h2.team-share-heading{margin:8px 0;font:500 11px/16px Inter,sans-serif;color:#fff}
+#team-share .team-share-help{margin:0;padding:8px 0;color:#ffffffb2;font:inherit;line-height:16px}
+/* Rows: a 24 px icon or avatar at 12 px, the name at 44 px, the role ending 8 px from the edge. */
+#team-share .team-access-row,#team-share .team-person{display:flex!important;align-items:center;gap:8px;width:calc(100% + 24px);min-height:32px;margin:0 -12px;padding:0 4px 0 8px;border:0;border-radius:5px;background:transparent;color:#fff;font:inherit;text-align:left;box-sizing:border-box}
+#team-share .team-access-row{min-height:36px;padding-right:8px}
+#team-share button.team-access-row{cursor:pointer}
+#team-share button.team-access-row:is(:hover,:focus-visible){background:#ffffff0f}
+#team-share .team-person>.team-face,#team-share .team-person>.team-access-icon{flex:none}
+#team-share .team-access-icon{flex:none;width:24px;height:24px;display:grid;place-items:center}
+#team-share .team-access-icon svg{width:16px;height:16px}
+#team-share .team-access-chevron svg{width:12px;height:12px}
+#team-share .team-person-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#team-share .team-person-name small{display:inline;margin:0 0 0 4px;color:#ffffffb2;font:inherit}
+#team-share .team-person>.inspector-select-trigger{width:auto;min-width:0;flex:none;height:24px;margin:0!important;border:0;background:transparent}
+#team-share .team-share-settings>.inspector-select-trigger{width:100%;height:32px;border:1px solid #444;border-radius:5px;background:#2c2c2c;padding-left:8px}
+#team-share fieldset{margin:0;padding:0;border:0}
+#team-share legend{padding:0;margin:0 0 8px;font:550 11px/16px Inter,sans-serif;color:#ffffffb2}
+#team-share fieldset label{display:flex;align-items:center;gap:8px;height:24px}
+#team-share fieldset input{width:16px;height:16px;margin:0;accent-color:var(--ui-accent)}
+#team-share fieldset input:disabled+span{color:#ffffff66}
+#team-share .team-share-section{margin-top:8px;border-top:1px solid #444}
+#team-share .team-share-section>input{width:100%;height:32px;padding:0 8px;border:1px solid #444;border-radius:5px;background:#383838;color:#fff;font:inherit;box-sizing:border-box}
+#team-share .team-share-section>button{margin-top:8px}
+#team-share .team-share-text{height:24px;min-height:24px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:#fff;font:inherit;cursor:pointer}
+#team-share .team-share-text:is(:hover,:focus-visible){background:#ffffff1a}
+#team-share footer{height:40px;padding:0 8px;border-top:1px solid #444;display:flex;align-items:center;justify-content:flex-end;gap:8px}
+#team-share footer button{height:24px;min-height:24px;padding:0 8px;border:0;border-radius:5px;font:inherit}
+#team-share footer button:not(.primary){background:transparent;color:#fff}
 #team-share .primary,.right-panel #share-file.primary,.right-panel .team-comments button.primary{background:var(--ui-accent)!important;color:#fff!important}
-.right-panel #share-file.primary{height:32px!important;padding:0 12px!important;border-radius:6px;font-size:12px!important}
-#team-share .team-icon{width:24px!important;padding:4px!important;min-height:24px!important}
+#team-share footer button.primary:disabled{background:#757575!important;color:#2c2c2c!important}
+/* Share button: Figma's 32 px height, 5 px radius and 11 px label. */
+.right-panel #share-file.primary{height:32px!important;padding:0 12px!important;border-radius:5px;font:450 11px/16px Inter,sans-serif!important}
 .team-comments{--ui-text:12px}
 #library-override-policy label{display:flex;align-items:center;gap:8px;min-height:28px}
-.team-presence{display:flex;align-items:center;margin-right:auto;padding-left:2px;flex:none}.team-presence[hidden]{display:none}.right-panel.figma-inspector .inspector-top button.team-avatar{width:24px!important;height:24px!important;min-width:24px;padding:0!important;border:1px solid #2c2c2c!important;border-radius:50%!important;background:var(--team-person,#8c55b3)!important;color:white!important;font:10px Inter,sans-serif!important;margin-left:-2px}.team-people-popover{position:fixed;margin:0;width:224px;background:#1e1e1e;border:0;border-radius:12px;color:white;padding:16px;box-shadow:0 8px 24px #0006;font:12px Inter,sans-serif}.team-people-popover::backdrop{background:transparent}.team-people-popover p{margin:8px 0}.team-cursors{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:8}.team-cursor{position:absolute;top:0;left:0;display:flex;align-items:flex-start}.team-cursor span{margin:14px 0 0 -6px;background:var(--team-person,#8c55b3);color:#fff;border-radius:3px;padding:3px 5px;font:11px Inter,sans-serif;white-space:nowrap}
+.team-presence{display:flex;align-items:center;margin-right:auto;flex:none}.team-presence[hidden]{display:none}
+.right-panel.figma-inspector .inspector-top button.team-avatar{width:24px!important;height:24px!important;min-width:24px;padding:0!important;border:1px solid #2c2c2c!important;border-radius:50%!important;background:var(--team-person,#8c55b3)!important;color:white!important;font:500 11px/1 Inter,sans-serif!important;margin:0 -2px 0 0}
+/* Your own avatar with Figma's round chevron: together a 51 x 24 button, the 28 px chevron overlapping the avatar by 3 px. */
+.right-panel.figma-inspector .inspector-top button.team-self{display:inline-flex!important;align-items:center;width:auto!important;min-width:0;height:24px!important;padding:0!important;border:0!important;border-radius:50px!important;background:transparent!important;color:#fff!important;margin:0}
+.team-face{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--team-person,#8c55b3);color:#fff;font:500 11px/1 Inter,sans-serif;box-sizing:border-box}
+.team-self-chevron{flex:none;display:grid;place-items:center;width:28px;height:28px;margin:-2px 0 -2px -3px;border:2px solid #2c2c2c;border-radius:50%;background:#383838;color:#ffffffb3;box-sizing:border-box}.team-self-chevron svg{width:16px;height:16px}
+/* People in this file: Figma's 224 px popover, #1e1e1e, 13 px radius, 8 px outer and 4/8 px inner insets. */
+.team-people-popover{position:fixed;margin:0;width:224px;padding:8px;background:#1e1e1e;border:0;border-radius:13px;color:#fff;box-shadow:0 3px 5px #00000059,inset 0 0 .5px #ffffff59,0 10px 24px #00000073;font:450 11px/16px Inter,sans-serif;box-sizing:border-box}.team-people-popover::backdrop{background:transparent}
+.team-people-list{display:flex;flex-direction:column;gap:4px;padding:4px 8px}
+.team-people-row{display:flex;align-items:center;gap:8px;height:32px;margin:0}
+.team-people-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team-people-follow{flex:none;height:24px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:#fff;font:inherit;cursor:pointer}.team-people-follow:is(:hover,:focus-visible){background:#ffffff1a}
+.team-people-actions{display:flex;align-items:center;gap:8px;height:28px}
+.team-people-actions button.primary{flex:1;height:24px;min-height:24px;padding:0 8px;border:0;border-radius:5px;background:var(--ui-accent);color:#fff;font:inherit;cursor:pointer}
+.team-cursors{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:8}.team-cursor{position:absolute;top:0;left:0;display:flex;align-items:flex-start}.team-cursor span{margin:14px 0 0 -6px;background:var(--team-person,#8c55b3);color:#fff;border-radius:3px;padding:3px 5px;font:11px Inter,sans-serif;white-space:nowrap}
 
 /* Following someone: their colour frames the canvas and a pill names them, as in Figma. */
 .right-panel.figma-inspector .inspector-top button.team-avatar[aria-pressed="true"]{box-shadow:0 0 0 2px #2c2c2c,0 0 0 4px var(--team-person)!important;z-index:1}
@@ -21,10 +74,34 @@
 .team-follow button{height:20px;padding:0 8px;border:0;border-radius:4px;background:#0003;color:#fff;font:inherit;cursor:pointer}
 .team-follow button:is(:hover,:focus-visible){background:#0005}
 .right-panel.figma-inspector .inspector-top button.team-avatar.team-avatar-more{background:#444!important}
-.team-people-popover p{display:flex;align-items:center;gap:8px}.team-people-popover p>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.team-person-dot{flex:none;width:8px;height:8px;border-radius:50%}
-.team-people-popover p button{flex:none;height:24px;padding:0 8px;border:1px solid #fff3;border-radius:5px;background:transparent;color:#fff;font:inherit;cursor:pointer}.team-people-popover p button:is(:hover,:focus-visible){background:#fff1}
-/* Link sharing in the Share dialog. */
-.team-link{display:grid;gap:8px;margin:4px 0 12px;padding:12px;border:1px solid #fff2;border-radius:8px}.team-link p{margin:0;color:#fffb}
-.team-link input{width:100%;height:28px;padding:0 8px;border:1px solid #fff2;border-radius:5px;background:#383838;color:#fff;font:11px/16px Inter,sans-serif;box-sizing:border-box}
-.team-link-actions{display:flex;flex-wrap:wrap;gap:8px}
+/* The app-wide dialog and control rules (28 px controls, 6 and 12 px radii, 14 px titles, 16 px dialog padding)
+   are not Figma's measurements for the Share dialog and the people popover, so these two surfaces override them. */
+#team-share.team-share{border:0!important;border-radius:13px!important}
+#team-share header h2,#team-share h2.team-share-label{font:550 11px/16px Inter,sans-serif!important;margin:0!important}
+#team-share header .team-icon+h2,#team-share h2.team-share-heading{font:500 11px/16px Inter,sans-serif!important}
+#team-share h2.team-share-label{margin:4px 0 6px!important;color:#ffffffb2!important}
+#team-share h2.team-share-heading{margin:8px 0!important;color:#fff!important}
+#team-share :is(p,label,legend,small){line-height:16px!important}
+#team-share .team-share-help,#team-share legend,#team-share .team-person-name small{color:#ffffffb2!important}
+#team-share .team-person,#team-share .team-person-name,#team-share fieldset label{color:#fff!important}
+#team-share button{border-radius:5px!important;font-weight:450!important}
+#team-share .team-share-copy{height:24px!important;min-height:24px!important;padding:0 4px 0 0!important;background:transparent!important;color:#7cc4f8!important}
+#team-share .team-icon{height:24px!important;min-height:24px!important;padding:4px!important;background:transparent!important}
+#team-share .team-access-row{height:auto!important;min-height:36px!important;padding:0 8px!important;background:transparent!important;color:#fff!important}
+#team-share button.team-access-row:is(:hover,:focus-visible){background:#ffffff0f!important}
+#team-share .team-share-text,#team-share footer button{height:24px!important;min-height:24px!important;padding:0 8px!important}
+#team-share footer button:not(.primary),#team-share .team-share-text{background:transparent!important;color:#fff!important}
+#team-share .team-share-text:is(:hover,:focus-visible),#team-share footer button:not(.primary):is(:hover,:focus-visible){background:#ffffff1a!important}
+#team-share .team-share-settings>.inspector-select-trigger{height:32px!important;min-height:32px!important;border:1px solid #444!important;border-radius:5px!important;background:#2c2c2c!important}
+#team-share .team-person>.inspector-select-trigger{height:24px!important;min-height:24px!important;border:0!important;background:transparent!important}
+#team-share .team-share-section>input{height:32px!important;border-radius:5px!important}
+.right-panel #share-file.primary{border-radius:5px!important}
+.right-panel.figma-inspector .inspector-top button.team-self{gap:0!important}
+#team-people.team-people-popover{padding:8px!important;border:0!important;border-radius:13px!important;background:#1e1e1e!important}
+#team-people .team-people-row,#team-people .team-people-name{color:#fff!important;font:450 11px/16px Inter,sans-serif!important}
+#team-people button{height:24px!important;min-height:24px!important;padding:0 8px!important;border-radius:5px!important;font-weight:450!important}
+#team-people .team-people-follow{background:transparent!important;color:#fff!important}
+#team-people .team-people-follow:is(:hover,:focus-visible){background:#ffffff1a!important}
+#team-people .team-people-actions button.primary{background:var(--ui-accent)!important;color:#fff!important}
+#team-share fieldset label{margin:0!important}
+#team-share fieldset input[type="radio"]{width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;margin:0!important}
