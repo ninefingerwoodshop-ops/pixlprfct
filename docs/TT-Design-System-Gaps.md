@@ -1,7 +1,24 @@
 # Territory Track Design System — Gaps & Limitations
 
 Running list from building the PixlPrfct design system (project: "Territory Track Design System").
-Last updated: 2026-10-30
+Last updated: 2026-11-30
+
+## Release candidate alpha.23 — 2026-11-30 (local build, not published)
+
+- `0.1.1-alpha.23` is built from `main` (`907dcac`), signed, notarized, and
+  installed on this Mac in place of alpha.21. It was rebuilt and reinstalled at
+  `00824bc` with the presence and Share fixes below. Gates and evidence are in
+  `RELEASE_ACCEPTANCE.md`; beta gate status is in `BETA_EXIT.md`.
+- B33: the isolated 727-layer latency gate passes on the candidate at 48.9 ms
+  p95 / 47.2 ms median. B33 stays open for the broader frame-time objective.
+- B23: the real OS sleep/wake probe was skipped by owner decision; this Mac can't
+  be put to sleep for it. Beta may proceed without it. B23 stays open as a known
+  risk, not resolved.
+- Live Figma comparison for presence (#90) and share links (#91): both differed
+  from Figma (new entries B46 and B47). Most differences are fixed in `0c64c5b`,
+  including a working Spotlight me; the rest stay open under B46 and B47. Follow
+  mode couldn't be compared with one Figma account.
+- No gap entries are closed by this checkpoint.
 
 ## Library import and responsiveness follow-up — 2026-10-30
 
@@ -235,6 +252,7 @@ Last updated: 2026-10-30
   - Acceptance evidence (2026-10-30, local): the real socket transport remained connected for 40 wall-clock minutes (2,400,113ms), answered a read, then reconnected and answered another read after a bridge restart. Script: `npm run test:idle`; log: `.local/evaluation-fixes/mcp-idle.jsonl`. This uses a headless editor and does not put the OS to sleep; keep open for installed-app OS sleep/wake verification.
   - Installed follow-up (2026-10-30, alpha.11): automatic reconnection and full paged read pass after app replacement; the saved design is preserved. `npm run test:sleep` reached ready state, then was stopped without a qualifying sleep/wake result. No user action is pending; B23 remains open for OS-sleep verification. A ready probe is not a passing sleep result.
   - Targeted fix (2026-10-30, local): hung discovery no longer blocks heartbeat/retry work; focus/visibility/online wakes recovery; desktop background throttling is disabled; authenticated reconnect preserves the tab/project session ID within a running server. Real-socket simulated sleep/reconnect and no-replay tests pass. **Retained open for a real long-idle/OS-sleep acceptance test**, rather than equating simulated elapsed time with a completed soak.
+  - Release candidate (2026-11-30, installed alpha.23, local build): the probe reached ready state, then was stopped. The owner skipped the real OS sleep/wake test because this Mac can't be put to sleep for it, and beta may proceed without it (`BETA_EXIT.md`). Not a pass; B23 stays open as a known risk.
 
 - [x] ~~**`combine_variants` ignores `Property=Value` names and creates Property 1.**~~
   - B24 — Resolution (2026-10-30, local): parses multiple comma-separated properties, preserves key order, accepts reordered keys on later members, and rejects incomplete/duplicate combinations atomically. Existing plain-name inference remains supported. Regression verifies property values, undo and persistence.
@@ -266,6 +284,7 @@ Last updated: 2026-10-30
   - Follow-up (2026-10-30, local): transaction-local structure/order caches, linear parent ordering and move-based history preserve the exact private benchmark document hash. Name edit 32.4→30.5ms, position preview 35.3→33.1ms, 20-edit batch 1059.5→967.7ms. Public content-edit/width-preview benchmark added; see PERFORMANCE.md. Remains open for complex-document latency.
   - Follow-up (2026-10-30, installed alpha.11): phase profiling found ~16.7ms in whole-document property pruning. Parent-indexed target checks, shared serialization for write guards and elimination of an immediate duplicate validation reduce name edits to 15.3ms, previews to 17.9ms and a 20-edit batch to 647.3ms. Benchmark snapshot hash is unchanged. Actual content edits measure 14.27ms median and width previews 17.30ms. B33 remains open because preview time still exceeds the frame budget before drawing.
   - Follow-up (2026-11-04, branch `perf/complex-doc-latency`, not released): each commit now serializes the document once instead of three times; previews drop from four serializations to one. Engine work per edit plus snapshot falls 56% on the synthetic fixture and 49% on the complex one (native instruction counts). Native width previews go from 14.2 to 7.5ms. `sceneToWorld` is now linear. A 30,000-operation differential sequence produces identical digests before and after. The WebAssembly build is not yet rebuilt or browser-measured. B33 remains open; local persistence and text relayout are the next measured costs (see PERFORMANCE.md).
+  - Re-measure (2026-11-30, release candidate alpha.23, local build): isolated 727-layer browser latency is 47.2 ms median / 48.9 ms p95 against the 100 ms gate (alpha.22 source: 50.4 ms p95). B33 remains open: the gate is a frame-opportunity proxy, and the persistence-format decision in `BETA_EXIT.md` is pending.
 
 - [x] **Component slots: editable content inside linked instances.**
   - B34 — Resolution (2026-10-30, local alpha.10): nested-frame conversion and selection wrapping, unbound Slot properties, default/modified content, arbitrary child layers and independent nested instances, reset/clear, preferred instances, advisory min/max limits, empty-slot targets, and counter-axis fill are implemented. Custom content survives main updates, duplication, same-file clipboard, save/reload, library use, and matching slot properties on variant swaps. Engine structure protection still applies outside slots. Live Figma reference and browser interaction evidence are in `.local/slots/`; 12 slot regressions and the complete 3 Rust + 946 JavaScript suite pass. Both local desktop bundles were updated and strict signature checks passed; this is not a published release or merged change.
@@ -289,6 +308,13 @@ Last updated: 2026-10-30
 - [x] ~~**Add another published library to the project already being edited, from PixlPrfct or Figma.**~~
   - B39 — Resolution (2026-10-30, local): device/workspace discovery, portable `.pixllib` releases, Add to file, protected linked assets, updates and import into existing local projects implemented. Figma `.fig` imports retain supported components/variant sets/variables/styles as snapshots. Real Capwah import: 46 masters, 11 sets, 15 variables and 12 styles; manual add/placement plus four browser library scenarios pass. Existing document/page/artwork and saves survive import and updates.
   - Boundaries: no live Figma catalog/URL sync; raw Figma/Pixl reimports create separate snapshots. Native Figma nested instances detach and exposed properties/slots/mixed text have disclosed limitations. Shared projects require an external file to be imported/published as a source in that workspace before consumption. These are explicit workflow limits, not cross-workspace permission bypasses.
+
+- [ ] **Presence and follow don't match Figma's multiplayer UI.**
+  - B46 — Observed (2026-11-30, alpha.23 source vs live Figma at 1800 × 902): the avatar group sits below PixlPrfct's 32 px Inspector title bar. Avatars use two-letter initials and lack Figma's round chevron. The people popover is #2c2c2c with a 1 px border, a 12 px radius, 16 px insets, coloured dots and grey weight-400 names; Figma's is #1e1e1e, 13 px radius, with 24 px avatars and white names. The popover isn't centred under the avatar, and there are no Spotlight or audio actions. Follow mode, other people's avatar order and Spotlight need a second Figma account to inspect. See `FIGMA_UI_REFERENCE.md`.
+  - Partial resolution (2026-11-30, release branch `0c64c5b`, local and not installed until the alpha.23 rebuild): one-letter avatars, Figma's chevron on your own avatar, Figma's popover (224 px, #1e1e1e, 13 px radius, 8 and 4/8 px insets, 32 px rows, centred 8 px below), and a working Spotlight me. Re-measured at 1800 × 902; unit and browser tests cover Spotlight. Still open: the 32 px Inspector title bar offset, the audio button, the #0d99ff accent, and follow mode, others' order and Spotlight banners, which need a second Figma account to compare.
+- [ ] **Share links use a PixlPrfct-specific panel instead of Figma's link-access row and Share settings page.**
+  - B47 — Observed (2026-11-30, alpha.23 source vs live Figma): Figma puts link access in Who has access ("Anyone · can view ›"), which opens a Share settings page with a Who can access dropdown, View or Edit, a password option and Cancel / Save; Copy link sits in the header. PixlPrfct shows a separate bordered Link sharing card with the link and Copy, Replace and Turn off buttons. The dialog frame and type also differ: 12 vs 13 px radius, a 1 px border, 12 vs 11 px text, 48 vs about 32 px rows, and no invite field. PixlPrfct's link rules (sign-in required, view only, Joined by link, Replace) are extensions that need a Figma-shaped place. See `FIGMA_UI_REFERENCE.md`.
+  - Partial resolution (2026-11-30, release branch `0c64c5b`, local): link access is now the first row of Who has access, and it opens a Share settings page (Who can access, What can they do, Cancel / Save) that also holds the link, Replace and Joined by link. The dialog has Figma's frame, 11 px type, header and row geometry, and access changes apply when chosen. Re-measured at 1800 × 902; the share-link, team and live-editing browser tests cover the flows. Still open: no invite field or second card, and no password or advanced options. The app-wide control and dialog values still differ from Figma in other dialogs.
 
 ### Current remaining verification notes
 

@@ -169,3 +169,67 @@ acceptance requirements. Local trials need neither SMTP nor an update service.
 
 These are local source changes; the installed alpha.14 app and existing team
 database were not replaced or reconfigured by this follow-up.
+
+## Release candidate alpha.23 — 2026-11-30 (local build, not published)
+
+Built from `release/0.1.1-alpha.23` at `907dcac`: `main` at `103a975` plus the
+version bump. Adds presence and follow (#90), share links (#91), pull request CI
+(#95) and dependency updates to alpha.22.
+
+- PASS: production build; 4 Rust + 1,234 JavaScript tests; lint (0 errors, 58
+  warnings); typecheck; rustfmt; clippy; generated editor API.
+- PASS: full browser suite, 278 of 278 in one run. Isolated 727-layer latency:
+  47.2 ms median, 48.9 ms p95 against the unchanged 100 ms gate.
+- PASS: universal (arm64 + x86_64) Mac build signed with Developer ID
+  (2A3SEQCA66), notarized and stapled. `scripts/desktop/release-check.mjs` passes
+  on the build and on the installed copy. As with alpha.22, the app is notarized;
+  the DMG container is signed but not separately notarized.
+- Installed to `/Applications` on this Apple silicon Mac, replacing alpha.21. The
+  old app was moved to the Trash; the app and profile are backed up in
+  `.local/install-backup-2026-11-30/`. The app launched and ran without crash
+  reports. Stored project data: 74 files before and after launch, none missing or
+  added; only Local Storage LevelDB logs changed. This is a file-level check, not
+  a document-digest comparison through MCP.
+- SKIPPED by owner decision: real OS sleep/wake (step 6). The probe connected
+  to an open project (1 page, 0 layers) and reported ready, but this Mac can't be
+  put to sleep for the test, so it was stopped without a result. This is not a pass.
+- RECORDED with differences: live Figma comparison for UI changed since alpha.22
+  (step 5). Presence and share links don't match Figma (B46, B47; see
+  `FIGMA_UI_REFERENCE.md`). Follow mode couldn't be compared with one Figma account.
+- NOT RUN: a visual check of the Projects screen; Intel hardware; pilot.
+- NOT PUBLISHED: no tag, GitHub release or site change.
+
+npm 11.19 on this Mac skips dependency install scripts not listed in
+`allowScripts`, so `npm ci` skipped them for esbuild, wasm-pack, fsevents,
+unrs-resolver, workerd and electron-winstaller. Every check and the build passed
+without them; `package.json` was not changed.
+
+Evidence, checksums and the build log are in `.local/rc-2026-11-30/`.
+
+### Rebuilt with the Figma fixes — 2026-11-30 (local build, not published)
+
+The installed alpha.23 is now built from `00824bc`: the build above plus the
+presence, Spotlight and Share dialog fixes (`0c64c5b`, B46 and B47) and a test
+timing fix (`00824bc`).
+
+- PASS on `0c64c5b`: production build; 4 Rust + 1,235 JavaScript tests; lint
+  (0 errors, 58 warnings); typecheck; rustfmt; clippy; generated editor API.
+  Isolated 727-layer latency: 54.3 ms median, 57.6 ms p95 against the 100 ms gate.
+- Browser suite: the first full run on `0c64c5b` passed 277 of 278. The
+  presence-follow test compared the owner's view before their zoom had reached
+  the server, a race that showed only under full-suite load; alone it passed 3 of
+  3. `00824bc` makes the test wait for the zoom to settle, and the full suite then
+  passed 278 of 278.
+- PASS: universal build signed with Developer ID, notarized and stapled;
+  `release-check.mjs` passes on the build and on the installed copy. Checksums
+  are in `.local/rc-2026-11-30-fixes/SHA256SUMS.txt`.
+- Installed to `/Applications`, replacing the earlier alpha.23 (moved to the
+  Trash). The profile is backed up in `.local/install-backup-2026-11-30-fixes/`.
+  The app launched without crash reports. The local projects' storage
+  (`pixlprfct-local`) is unchanged at file level. One workspace's Local Storage
+  was compacted on launch: its old LevelDB files were merged into new ones, which
+  is normal for that format. This is a file-level check, not a document comparison.
+- Figma comparison: re-measured after the fixes at 1800 × 902; see
+  `FIGMA_UI_REFERENCE.md`. The remaining differences stay open under B46 and B47.
+
+Evidence for this rebuild is in `.local/rc-2026-11-30-fixes/`.

@@ -43,10 +43,15 @@ test('everyone who can see a file appears in it, in either editing mode, and onl
 test('only the known fields of a heartbeat are kept',()=>{
  assert.deepEqual(presenceState({cursor:{...cursor,html:'<b>'},view:{...view,extra:1},following:null,name:'Mallory',mine:true}),{cursor,view,following:null});
  assert.deepEqual(presenceState({}),{cursor:null,view:null,following:null});assert.ok(PRESENCE_TTL>=5000);
+ // Spotlight is kept only while it is on, and must be a plain yes or no.
+ assert.deepEqual(presenceState({spotlight:true}),{cursor:null,view:null,following:null,spotlight:true});
+ for(const off of [false,null])assert.deepEqual(presenceState({spotlight:off}),{cursor:null,view:null,following:null});
+ for(const spotlight of ['yes',1,{}])assert.throws(()=>presenceState({spotlight}),/Invalid spotlight/);
 });
 test('colours, initials and the view that follows someone',()=>{
  const id=randomUUID();assert.equal(personColor(id),personColor(id));assert.ok(PRESENCE_COLORS.includes(personColor(id)));
- assert.deepEqual([initials('Ada Lovelace'),initials('  plato '),initials('Jean Luc Picard'),initials(''),initials('émile zola')],['AL','P','JL','?','ÉZ']);
+ // One letter, like Figma's avatar for someone without a photo.
+ assert.deepEqual([initials('Ada Lovelace'),initials('  plato '),initials('Jean Luc Picard'),initials(''),initials('émile zola')],['A','P','J','?','É']);
  // An 800x600 view shown on a 400x600 canvas: scaled to fit the width and centred.
  assert.deepEqual(followView(view,400,600),{page:1,zoom:.5,pan:{x:200-410*.5,y:300-320*.5}});
  assert.equal(followView({...view,width:1e-9,height:1e-9},400,300).zoom,256);
@@ -64,4 +69,25 @@ test('the heartbeat speeds up while following or being followed, and following e
  p.follow(ada);list=[list[0]];await p.beat();assert.equal(p.following,null);assert.deepEqual(left,[ada]);assert.equal(p.interval(),SLOW_BEAT);
  // Two beats asked for at once are one request.
  const before=sent.length;await Promise.all([p.beat(),p.beat()]);assert.equal(sent.length,before+1);assert.ok(changes>3);
+});
+test('a spotlight pulls everyone else into following, and lets go when it ends or they stop',async()=>{
+ const me='11111111-1111-4111-8111-111111111111',ada='22222222-2222-4222-8222-222222222222',bo='33333333-3333-4333-8333-333333333333';
+ let list=[{client:me,name:'Me',mine:true,following:null},{client:ada,name:'Ada',mine:false,following:null,view},{client:bo,name:'Bo',mine:false,following:null,view}],sent=[],lit=[],left=[];
+ const p=new Presence({call:async(path,options)=>{sent.push(JSON.parse(options.body));return {presence:list};},local:()=>({cursor,view}),spotlit:person=>lit.push(person.name),left:id=>left.push(id)});
+ const spotlight=(client,on)=>{list=list.map(person=>person.client===client?{...person,...on?{spotlight:true}:{spotlight:undefined}}:person);};
+ // Ada spotlights: this editor follows her and is told once.
+ spotlight(ada,true);await p.beat();assert.equal(p.following,ada);assert.deepEqual(lit,['Ada']);await p.beat();assert.deepEqual(lit,['Ada']);
+ // Stopping opts out until Ada spotlights again.
+ p.stop();await p.beat();assert.equal(p.following,null);
+ spotlight(ada,false);await p.beat();spotlight(ada,true);await p.beat();assert.equal(p.following,ada);assert.deepEqual(lit,['Ada','Ada']);
+ // When her spotlight ends, those it pulled in stop following, without being told she left.
+ spotlight(ada,false);await p.beat();assert.equal(p.following,null);assert.deepEqual(left,[]);
+ // Following someone else during a spotlight also opts out of it.
+ spotlight(ada,true);await p.beat();p.follow(bo);await p.beat();assert.equal(p.following,bo);
+ // Someone who follows by choice keeps following when a spotlight ends.
+ spotlight(ada,false);await p.beat();assert.equal(p.following,bo);p.stop();
+ // Spotlighting yourself stops following and is sent with the heartbeat only while on.
+ p.follow(ada);p.spotlightMe(true);assert.equal(p.following,null);await p.beat();assert.equal(sent.at(-1).spotlight,true);
+ spotlight(bo,true);await p.beat();assert.equal(p.following,null);
+ p.spotlightMe(false);await p.beat();assert.equal('spotlight' in sent.at(-1),false);assert.equal(p.following,bo);
 });

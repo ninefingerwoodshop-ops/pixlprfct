@@ -1520,3 +1520,90 @@ Still different:
 - Convert to slot still offers a choice of property; the pink tint, size pill
   and dotted component outline on the canvas, the instance **+** button, and
   the "N Variants" pill were not compared against PixlPrfct in this pass.
+
+## Presence and share links — 2026-11-30
+
+Inspected live Figma in Chrome (dark theme, 1800 × 902 CSS px viewport, file
+"PixlPrfct parity scratch (trash test)") and measured PixlPrfct alpha.23 source
+at the same viewport on the team server. Screenshots and measurements are in
+`.local/figma-compare-2026-11-30/`. No Figma sharing setting was changed: the
+Share settings page and its dropdown were opened, then cancelled.
+
+**Not observable with one account.** Figma shows only your own avatar, even with
+the same file open in a second tab by the same account. Other people's avatars
+and their order, follow mode (frame, label, stop control) and Spotlight can't be
+compared without a second Figma account. PixlPrfct's follow pill and 3 px frame
+remain unverified.
+
+Presence in the header:
+
+| | Figma | PixlPrfct |
+| --- | --- | --- |
+| Location | Right panel's top row: y 12 in a 48 px row at the top of the window | Same row, but below PixlPrfct's 32 px Inspector title bar (y 44) |
+| Own avatar | 24 px photo (one-letter fallback) inside a 51 × 24 "Multiplayer tools" button, overlapped by a 28 px round chevron (#383838, 2 px #2c2c2c border) | 24 px circle with two-letter initials, 10 px text, 1 px #2c2c2c border; no chevron |
+| Order | Only self observable | Others first, self last |
+
+People popover:
+
+| | Figma | PixlPrfct |
+| --- | --- | --- |
+| Size and position | 224 px wide, 88 px tall for one person; centred under the avatar button, 8 px below | 224 px wide; left-aligned to the avatars, 8 px below |
+| Surface | #1e1e1e, 13 px radius, no border | #2c2c2c, 12 px radius, 1 px #444 border (the stylesheet's #1e1e1e is overridden) |
+| Insets | 8 px outer plus 4/8 px rows: 16 px sides, 12 px top and bottom | 16 px all round |
+| Rows | 24 px avatar and name, 11/16 px, weight 450, white; "(You)" | 8 px coloured dot and name, 11 px, weight 400, #b3b3b3; Follow text button |
+| Actions | Spotlight me (156 × 24, #0c8ce9, 5 px radius) and an audio button | None; Spotlight and audio are not implemented |
+
+Share button: Figma is 54.5 × 32 with a 5 px radius, #0c8ce9 and 11 px text.
+PixlPrfct is 57.4 × 32 with a 6 px radius, #0d99ff and 12 px text at weight 550.
+
+Share dialog:
+
+| | Figma | PixlPrfct |
+| --- | --- | --- |
+| Frame | 480 px, 13 px radius, #2c2c2c, no border (hairline inset and shadow) | 480 px, 12 px radius, #2c2c2c, 1 px #444 border |
+| Header | 40 px; "Share this file", 11/16 px, weight 550; blue Copy link (#7cc4f8) with link icon; close | 40 px; "Share" plus the file name, 12 px, weight 700; grey Copy link; close |
+| Body order | Invite field and Invite, Who has access, link-access row, people | Sign-in note, Link sharing card, Who has access, workspace and editing-mode rows, people, Save access and Done footer |
+| Type | 11 px throughout | 12 px |
+| People rows | About 32 px, role as plain text | 48 px with custom dropdowns |
+| Second card | Publish to Community, Copy Dev Mode link, Copy prototype link, Get embed code, Move to folder | None |
+
+Link sharing structure:
+
+- **Figma:** link access is a row in Who has access ("Anyone · can view ›"). It
+  opens a Share settings page with a back arrow and 40 px header. The page has a
+  Who can access dropdown (People invited to file, the team, Anyone; 32 px, 1 px
+  #444 border), helper text, What can they do (View or Edit), Additional security
+  (Password required), Advanced (Viewers can copy, save, and export), and a
+  Cancel / Save footer with Save disabled until something changes. Copy link in
+  the header copies the file's address. Figma doesn't show the link itself or
+  offer to replace it.
+- **PixlPrfct:** a separate bordered Link sharing card (8 px radius, 12 px
+  padding) shows the link in a 28 px field with Copy share link, Replace link and
+  Turn off link buttons, and Joined by link below. This is a PixlPrfct-specific
+  panel in place of Figma's row and settings page.
+
+Presence and share links work, but they don't match Figma. The differences are
+tracked as B46 and B47 in `TT-Design-System-Gaps.md`.
+
+### Follow-up: fixes — 2026-11-30 (release branch, local)
+
+Re-measured at the same 1800 × 902 viewport after the changes in `0c64c5b`.
+Measurements and screenshots are `pixl-measure-after.json` and `pixl-*-after.png`
+in `.local/figma-compare-2026-11-30/`.
+
+| Surface | Now matches Figma | Still different |
+| --- | --- | --- |
+| Header avatars | One-letter avatars; your own avatar with the 28 px chevron (#383838, 2 px #2c2c2c border) 21 px in and 2 px up; Share button 32 px tall, 5 px radius, 11 px label at weight 450 | The group sits 32 px lower because of PixlPrfct's Inspector title bar. The accent is #0d99ff, not Figma's #0c8ce9. Others' order is unverified |
+| People popover | 224 px, #1e1e1e, 13 px radius, 8 px outer and 4/8 px inner insets; 32 px rows, 24 px avatar, white 11/16 px names; centred 8 px below the avatar; Spotlight me 24 px tall with a 5 px radius | No audio button, so Spotlight me fills the row (192 px, not 156 px). Others are listed after the actions; Figma's order with others present is unverified |
+| Share dialog | 480 px, 13 px radius, Figma's elevation without a border; 40 px header with "Share this file" at 16 px (11/16 px, weight 550) and a blue Copy link; Who has access label; 36 px link-access row with the icon at 12 px and text at 44 px; 32 px people rows; changes apply when chosen | No invite field and no second card (Publish to Community, Dev Mode and prototype links, embed). Workspace members and Editing mode rows are PixlPrfct's |
+| Share settings | Back, title at 40 px (weight 500), close; Who can access as a 32 px custom dropdown (1 px #444, 5 px radius); helper text; What can they do with 16 px radios 24 px apart; 40 px footer with Cancel and Save ending 8 px from the edge, Save disabled until something changes | Options are "Only workspace members" and "Anyone with the link"; Edit is disabled because link guests can only view. No password or advanced options. The link field, Replace and Joined by link are PixlPrfct additions |
+
+Spotlight me is implemented: everyone else in the file follows the person
+spotlighting until they stop it. Someone who stops, or follows someone else,
+stays out until the next spotlight. The leader sees "You are spotlighting" with
+Stop. Figma's spotlight banners and follow mode still haven't been compared; that
+needs a second Figma account.
+
+These two surfaces override the app-wide dialog and control rules, whose 28 px
+controls, 6 px and 12 px radii, 14 px titles and 16 px dialog padding differ from
+Figma here. The other dialogs still use those app-wide values.
