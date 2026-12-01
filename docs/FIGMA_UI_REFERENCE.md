@@ -1,10 +1,19 @@
-# Figma fidelity requirement
+# Figma reference
 
-Recorded from the user's explicit direction on 2026-10-28:
+Current direction, from the owner on 2026-11-30:
+
+> I don't need it to look precisely like Figma. I just need all the tools Figma has, plus the ones we built in.
+
+PixlPrfct must offer every Figma tool and workflow, plus its own tools, in an
+interface a Figma user finds familiar. Live Figma is the reference for what a tool
+does, its options, states and interactions, and roughly where it lives. Exact
+dimensions, radii, spacing and colors are no longer required. The measurements
+below remain useful records, but a visual difference alone isn't a defect to fix.
+See `AGENTS.md`.
+
+This replaces the earlier direction of 2026-10-28, kept here for history:
 
 > I want pixel-perfect from what Figma has. We're probably going to add a whole bunch more tools they don't have, but I want it to look exactly like Figma's.
-
-The live Figma interface is the visual and interaction reference. Approximate, inspired-by layouts are not acceptable substitutes. Preserve PixlPrfct branding and support additional tools without replacing the familiar foundation.
 
 ## Bottom toolbelt
 
