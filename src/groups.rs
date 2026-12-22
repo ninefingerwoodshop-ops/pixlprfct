@@ -73,6 +73,16 @@ pub(crate) fn fit(shapes: &mut [Shape], index: usize, children: &[usize]) {
         crate::boolean::rebuild(shapes, index, &children);
         return;
     }
+    // Masked layers show only inside their mask, so the masks set the bounds.
+    let mut masked = false;
+    let children: Vec<_> = children
+        .into_iter()
+        .filter(|&c| {
+            let mask = !shapes[c].mask.is_empty();
+            masked |= mask;
+            mask || !masked
+        })
+        .collect();
     let x = children
         .iter()
         .map(|&c| shapes[c].visual_bounds().0)
@@ -292,6 +302,7 @@ impl Editor {
         group.typography = None;
         group.clear_outline();
         group.boolean.clear();
+        group.mask.clear();
         group.text.clear();
         group.hidden = false;
         group.locked = false;

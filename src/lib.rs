@@ -140,6 +140,10 @@ pub struct Shape {
     /// `subtract`, `intersect` or `exclude`. The outline is derived from them.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub boolean: String,
+    /// Makes this layer mask the siblings painted above it, up to the next
+    /// mask: `alpha`, `vector` or `luminance`. Only used inside a group or frame.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mask: String,
     #[serde(default = "default_stroke")]
     pub stroke_width: f64,
 }
@@ -817,6 +821,58 @@ fn flatten_curve(p: [[f64; 2]; 4], depth: u8, output: &mut Vec<[f64; 2]>) {
     let f = mid(d, e);
     flatten_curve([p[0], a, d, f], depth + 1, output);
     flatten_curve([f, e, c, p[3]], depth + 1, output);
+}
+/// Whether a point, in the space of the shape's parent, is on the shape.
+fn shape_contains(s: &Shape, x: f64, y: f64) -> bool {
+    let (x, y) = s.unrotate_point(x, y);
+    if stroke_alignment::hit(s, x, y) {
+        return true;
+    }
+    if !s.points.is_empty() {
+        if stroke_tips::hit(s, x, y) {
+            return true;
+        }
+        let margin = stroke_alignment::reach(s).max(4.0);
+        if x < s.x - margin
+            || x > s.x + s.width + margin
+            || y < s.y - margin
+            || y > s.y + s.height + margin
+        {
+            return false;
+        }
+        let mut inside = false;
+        for (points, closed) in path_polylines(s) {
+            let count = points.len() - usize::from(!closed);
+            for i in 0..count {
+                let a = points[i];
+                let b = points[(i + 1) % points.len()];
+                let dx = b[0] - a[0];
+                let dy = b[1] - a[1];
+                let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(0.000001))
+                    .clamp(0.0, 1.0);
+                if (x - a[0] - t * dx).hypot(y - a[1] - t * dy) <= margin {
+                    return true;
+                }
+                if closed
+                    && ((a[1] > y) != (b[1] > y))
+                    && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
+                {
+                    inside = !inside;
+                }
+            }
+        }
+        return inside;
+    }
+    if x < s.x || x > s.x + s.width || y < s.y || y > s.y + s.height {
+        return false;
+    }
+    if s.kind == "ellipse" {
+        let dx = (x - s.x - s.width / 2.0) / (s.width / 2.0);
+        let dy = (y - s.y - s.height / 2.0) / (s.height / 2.0);
+        dx * dx + dy * dy <= 1.0
+    } else {
+        in_rounded_rect(s, x, y)
+    }
 }
 fn path_polylines(shape: &Shape) -> Vec<(Vec<[f64; 2]>, bool)> {
     let world = |p: [f64; 2]| [shape.x + p[0] * shape.width, shape.y + p[1] * shape.height];
@@ -1496,6 +1552,7 @@ fn validate(document: &Document) -> Result<(), String> {
         }
         editor_tools::validate(shape)?;
         boolean::validate(shape, &by_id)?;
+        masks::validate(shape)?;
     }
     component_properties::validate_properties(document)?;
     paint::validate_sources(&document.shapes)?;
@@ -1890,6 +1947,7 @@ impl Editor {
     }
 
     fn commit_validated_document(&mut self, mut document: Document) -> Result<(), String> {
+        masks::normalize(&mut document.shapes);
         let original_shape_count = document.shapes.len();
         grid::ensure_containers(&mut document, self.next_id)?;
         let containers_added = document.shapes.len() > original_shape_count;
@@ -2622,6 +2680,7 @@ impl Editor {
             closed: false,
             subpaths: vec![],
             boolean: String::new(),
+            mask: String::new(),
             stroke_width: default_stroke(),
             typography: if kind == "text" {
                 Some(Typography::default())
@@ -3854,8 +3913,11 @@ impl Editor {
     }
 
     pub fn hit_test(&self, x: f64, y: f64) -> u32 {
-        stacking::paint_order(&self.document.shapes)
-            .into_iter()
+        let order = stacking::paint_order(&self.document.shapes);
+        let masked = masks::assign(&order);
+        order
+            .iter()
+            .copied()
             .rev()
             .find(|s| {
                 if s.page_id != self.document.active_page
@@ -3882,6 +3944,9 @@ impl Editor {
                     if ancestor.hidden || ancestor.locked {
                         return false;
                     }
+                    if !masks::shown(&masked, &order, ancestor, x, y) {
+                        return false;
+                    }
                     (x, y) = ancestor.unrotate_point(x, y);
                     if ancestor.clip_content && !in_rounded_rect(ancestor, x, y) {
                         return false;
@@ -3891,56 +3956,7 @@ impl Editor {
                         return false;
                     }
                 }
-                let (x, y) = s.unrotate_point(x, y);
-                if stroke_alignment::hit(s, x, y) {
-                    return true;
-                }
-                if !s.points.is_empty() {
-                    if stroke_tips::hit(s, x, y) {
-                        return true;
-                    }
-                    let margin = stroke_alignment::reach(s).max(4.0);
-                    if x < s.x - margin
-                        || x > s.x + s.width + margin
-                        || y < s.y - margin
-                        || y > s.y + s.height + margin
-                    {
-                        return false;
-                    }
-                    let mut inside = false;
-                    for (points, closed) in path_polylines(s) {
-                        let count = points.len() - usize::from(!closed);
-                        for i in 0..count {
-                            let a = points[i];
-                            let b = points[(i + 1) % points.len()];
-                            let dx = b[0] - a[0];
-                            let dy = b[1] - a[1];
-                            let t = (((x - a[0]) * dx + (y - a[1]) * dy)
-                                / (dx * dx + dy * dy).max(0.000001))
-                            .clamp(0.0, 1.0);
-                            if (x - a[0] - t * dx).hypot(y - a[1] - t * dy) <= margin {
-                                return true;
-                            }
-                            if closed
-                                && ((a[1] > y) != (b[1] > y))
-                                && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
-                            {
-                                inside = !inside;
-                            }
-                        }
-                    }
-                    return inside;
-                }
-                if x < s.x || x > s.x + s.width || y < s.y || y > s.y + s.height {
-                    return false;
-                }
-                if s.kind == "ellipse" {
-                    let dx = (x - s.x - s.width / 2.0) / (s.width / 2.0);
-                    let dy = (y - s.y - s.height / 2.0) / (s.height / 2.0);
-                    dx * dx + dy * dy <= 1.0
-                } else {
-                    in_rounded_rect(s, x, y)
-                }
+                masks::shown(&masked, &order, s, x, y) && shape_contains(s, x, y)
             })
             .map(|s| s.id)
             .unwrap_or(0)
@@ -4235,5 +4251,6 @@ mod tests {
 mod component_properties;
 mod components;
 mod layout;
+mod masks;
 mod variants;
 use layout::reflow;
