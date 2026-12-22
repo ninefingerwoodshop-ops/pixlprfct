@@ -1616,3 +1616,40 @@ needs a second Figma account.
 These two surfaces override the app-wide dialog and control rules, whose 28 px
 controls, 6 px and 12 px radii, 14 px titles and 16 px dialog padding differ from
 Figma here. The other dialogs still use those app-wide values.
+
+## Boolean operations and Flatten (live Figma, checked 2026-12-22)
+
+- The selection header has a Boolean button with an arrow menu: Union (Option Shift U),
+  Subtract (Option Shift S), Intersect (Option Shift I), Exclude (Option Shift E) and
+  Flatten (Option Shift F). It also works with one layer selected.
+- The new layer is named after the operation and keeps its original layers inside.
+  Its bounds are the bounds of the result.
+- Union, Intersect and Exclude take the top layer's fill. Subtract takes the bottom
+  layer's fill. Strokes are dropped. An unfilled line contributes its stroke color and
+  its thickness.
+- Choosing another operation on an existing Boolean layer switches and renames it,
+  and keeps its paint.
+- Flatten replaces the selection with one vector and keeps the layer's name.
+- The right-click menu showed Flatten, but not the four Boolean operations.
+
+PixlPrfct follows this, with these differences: text is refused, the four operations
+also appear in the right-click menu, and a compound vector cannot be split at an anchor.
+
+## Use as mask (live Figma, checked 2026-12-22)
+
+- Shortcut Control Command M, a header button that stays pressed for a mask, and the
+  right-click menu. The bottom selected layer becomes the mask in a new "Mask group",
+  and the mask stays selected. One layer on its own is wrapped the same way.
+- The mask shows a Mask section: Alpha (use transparency), Vector (use shape outlines)
+  and Luminance (use brightness). Its row in Layers has a mask icon and a "Mask" tag.
+- A mask applies to the siblings above it, up to the next mask. A second mask starts
+  a new run. The group's bounds come from its masks, not from the masked layers.
+- Hiding the mask shows the layers unmasked. Removing it leaves the group and its name.
+  Using the command again on a layer already in that group masks in place.
+- Clicking the empty part of the mask selects the group. Clicking a masked-away part
+  of a layer selects nothing.
+
+PixlPrfct follows this. Differences: a layer directly on the page cannot be a mask, so
+ungrouping a mask group on the page removes the mask, and layers inside a Boolean layer
+cannot be masks. The small arrow between a mask and its layers is not drawn. How Figma
+handles those page and Boolean cases was not checked.

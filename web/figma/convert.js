@@ -150,7 +150,7 @@ export async function convertFigma(parsed,fileName='Figma design.fig',{prepareIm
   s.y+=(b*number(n.size?.x,100)+d*number(n.size?.y,100))*context.sy/2-s.height/2;
   if(n.componentPropDefs?.some(p=>p.type!=='VARIANT'&&p.type!=='SLOT'))warn('Exposed text, boolean and instance-swap component properties are not imported; their saved layers remain.',n);
   if(n.layoutGrids?.length)warn('Layout guides are not imported.',n);
-  if(n.isMask)warn('Masks are imported as ordinary layers; their clipping behavior is not retained.',n);
+  if(n.mask||n.isMask){if(parent)s.mask={OUTLINE:'vector',VECTOR:'vector',LUMINANCE:'luminance'}[n.maskType]??(n.maskIsOutline?'vector':'alpha');else warn('Masks are imported as ordinary layers when they sit directly on a page; their clipping behavior is not retained.',n);}
   if(n.reactions?.length||n.transitionNodeID||n.prototypeInteractions?.length)warn('Prototype connections are not imported.',n);
   if(n.boundVariables||n.variableBindings)warn('Variable bindings were resolved to their saved values.',n);
   if(['SYMBOL','COMPONENT'].includes(n.type)&&!context.master){s.component={type:'master'};report.components++;}
@@ -183,7 +183,7 @@ export async function convertFigma(parsed,fileName='Figma design.fig',{prepareIm
     const container={...s,kind:'frame',appearance:{...plainAppearance(),opacity:style.opacity,blend_mode:style.blend_mode},clip_content:false};append(container);
     style.opacity=1;style.blend_mode='normal';
     for(const [i,path]of paths.entries()){
-     const g=geometry(path.points,path.closed,[sx,0,0,sy]);append({...s,...g,id:next++,parent_id:s.id,name:s.name+(paths.length>1?` / Path ${i+1}`:''),x:s.x+g.x,y:s.y+g.y,rotation:0,appearance:structuredClone(style),component:undefined});
+     const g=geometry(path.points,path.closed,[sx,0,0,sy]);append({...s,...g,mask:undefined,id:next++,parent_id:s.id,name:s.name+(paths.length>1?` / Path ${i+1}`:''),x:s.x+g.x,y:s.y+g.y,rotation:0,appearance:structuredClone(style),component:undefined});
     }
     if(['BOOLEAN_GROUP','BOOLEAN_OPERATION'].includes(n.type)){warn('Boolean results were imported as editable vector paths.',n);descendants=[];}
    }else{s.kind='frame';s.clip_content=false;warn('A vector without supported path data was retained as an empty container.',n);s.appearance=plainAppearance();append(s);}

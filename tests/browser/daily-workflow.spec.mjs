@@ -11,6 +11,8 @@ test('complex project imports, edits a shared style and component, reopens, expo
  expect((await active(page)).shapes).toHaveLength(727);
  await page.getByRole('button',{name:'color style Brand / Primary',exact:true}).press('Enter');const style=page.getByRole('dialog',{name:'Edit color style',exact:true});await field(style,'Color style description','Verified round trip');await style.getByRole('button',{name:'Done',exact:true}).click();
  await select(page,fixture.label);await field(page,'Letter spacing','2%');await select(page,fixture.editable);await field(page,'Width','320');
+ // Edits reach the saved draft asynchronously, so wait for the last one to land.
+ await expect.poll(async()=>(await active(page)).shapes.find(s=>s.id===fixture.editable).width).toBe(320);
  const before=await active(page);expect(before.color_styles[0].description).toBe('Verified round trip');expect(before.shapes.find(s=>s.id===fixture.editable).width).toBe(320);expect(before.shapes.find(s=>s.id===fixture.label).typography.letter_spacing).toBe(2);expect(before.shapes.find(s=>s.id===fixture.instance).fill_style).toBe(fixture.color);
  await page.getByRole('button',{name:'All projects',exact:true}).click();await page.getByRole('link',{name:'Open Daily workflow acceptance',exact:true}).click();await expect(page.locator('[data-loading-screen]')).toBeHidden();expect(await active(page)).toEqual(before);
  await page.locator('#export').click();const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download .pixl',exact:true}).click();const download=await pending,copy=info.outputPath('export.pixl');await download.saveAs(copy);expect(JSON.parse(await readFile(copy,'utf8'))).toEqual(before);

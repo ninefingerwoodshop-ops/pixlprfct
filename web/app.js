@@ -51,6 +51,8 @@ import {clampZoom,zoomTarget} from './zoom-inertia.js';
 import {installNativePinch} from './native-pinch.js';
 import {installTooltips} from './tooltips.js';
 import {installCollapsibleInspector} from './collapsible-inspector.js';
+import {maskTypes} from './masks.js';
+import {booleanOperations,booleanShortcut,canCombine,paintsNothing} from './boolean.js';
 import {worldPoint,localPoint,rotateFromDrag,rotateToAngle,worldShape,sceneToWorld,shapeToLocal} from './rotation.js';
 import {projectFile} from './project-file.js';
 import { fixedResize, resizeHandles, resizeHandleAt, resizeBox, rotationHandleAt, resizeWorldBox, resizeCursor, rotateCursor } from './resizing.js';
@@ -131,7 +133,7 @@ import {appearance,radii,roundedContains,paintAttributes,drawScene,sceneSvg,with
 import {createViewportRenderer} from './viewport-renderer.js';
 const viewportRenderer=createViewportRenderer(drawScene,{deferEdits:true});
 import { scaleShapes } from './scaling.js';
-import { vectorTools, fromPoints, drawnShape, vectorPath, vectorSvg, anchors, reshape } from './vectors.js';
+import { vectorTools, fromPoints, drawnShape, vectorPath, vectorSvg, anchors, reshape ,anchorCount} from './vectors.js';
 import { icon, installIcons, componentLabelType } from './icons.js';
 
 const $ = id => editorDOM.getElementById(id);
@@ -334,6 +336,46 @@ function refresh(save = true) {
 }
 function update(shape) { safe(() => { editor.update(JSON.stringify(reconcilePaints(shape,doc.shapes.find(s=>s.id===shape.id)))); refresh(); }); }
 function updateMany(shapes) { safe(() => { editor.update_many(JSON.stringify(shapes.map(s=>reconcilePaints(s,doc.shapes.find(old=>old.id===s.id))))); refresh(); }); }
+function combineSelection(operation){safe(()=>{if(!selectedIds.size)return;setSelection([operation==='flatten'?editor.flatten_shapes(selectionJson()):editor.combine_shapes(selectionJson(),operation)]);refresh();});}
+function toggleMask(){safe(()=>{if(!selectedIds.size)return;setSelection([editor.toggle_mask(selectionJson())]);refresh();});}
+const selectionIsMask=(shapes=selectionShapes())=>shapes.length>0&&shapes.every(s=>s.mask);
+const maskLabel=()=>selectionIsMask()?'Remove mask':'Use as mask';
+const maskable=()=>selectionShapes().length>0&&!selectionShapes().some(s=>editorRole(s)||doc.shapes.find(p=>p.id===s.parent_id)?.boolean);
+let updateMaskControls=()=>{};
+function installMaskControls(){
+  const button=document.createElement('button');button.type='button';button.id='use-as-mask';button.className='inspector-icon';button.innerHTML=icon('mask');button.onclick=toggleMask;
+  const section=document.createElement('section'),title=document.createElement('h3'),type=document.createElement('select');
+  section.id='mask-section';section.className='property-section figma-core-section';title.textContent='Mask';type.setAttribute('aria-label','Mask type');
+  for(const [value,label] of maskTypes)type.append(new Option(label,value));
+  type.onchange=()=>{const s=current();if(s?.mask)update({...s,mask:type.value});};
+  section.append(title,type);$('appearance-section').before(section);
+  updateMaskControls=()=>{
+    const active=selectionIsMask(),host=$('boolean-actions'),shape=current();if(button.nextSibling!==host||button.parentElement!==host.parentElement)host.before(button);
+    button.hidden=!maskable();button.disabled=!canvasEditable();button.title=maskLabel()+' (Ctrl ⌘ M, or Ctrl Alt M)';button.setAttribute('aria-label',maskLabel());button.setAttribute('aria-pressed',String(active));
+    section.hidden=!shape?.mask;type.disabled=!canvasEditable();if(shape?.mask)type.value=shape.mask;
+  };
+}
+let updateBooleanMenu=()=>{};
+// Figma keeps this split button in the selection header: the main half runs
+// Union (or the layer's own operation), and the arrow lists every operation.
+function installBooleanMenu(){
+  const make=(label,glyph)=>{const b=document.createElement('button');b.type='button';b.className='inspector-icon';b.title=label;b.setAttribute('aria-label',label);b.innerHTML=icon(glyph);return b;};
+  const host=document.createElement('div'),main=make('Union','boolean-union'),more=make('Boolean operations','chevron-down');
+  host.id='boolean-actions';host.className='boolean-actions';host.setAttribute('role','group');host.setAttribute('aria-label','Boolean operations');more.setAttribute('aria-haspopup','menu');host.append(main,more);
+  main.onclick=()=>combineSelection(current()?.boolean||'union');
+  more.onclick=event=>{const rect=more.getBoundingClientRect();showContextMenu({preventDefault:()=>event.preventDefault(),clientX:rect.right,clientY:rect.bottom},booleanActions(),more,{label:'Boolean operations'});};
+  $('multi-title').parentElement.append(host);
+  updateBooleanMenu=()=>{
+    const shapes=selectionShapes(),operation=shapes.length===1&&shapes[0].boolean||'union',label=booleanOperations.find(([id])=>id===operation)[1];
+    const row=shapes.length>1?$('multi-title').parentElement:editorDOM.querySelector('.inspector-selection');if(host.parentElement!==row)row.insertBefore(host,shapes.length>1?null:row.querySelector('[aria-label="Create component"]'));
+    host.hidden=!canCombine(shapes);main.disabled=more.disabled=!canvasEditable();
+    if(main.dataset.operation!==operation){main.dataset.operation=operation;main.innerHTML=icon('boolean-'+operation);main.title=label;main.setAttribute('aria-label',label);}
+  };
+}
+function booleanActions(){
+  const shapes=selectionShapes(),enabled=canCombine(shapes)&&canvasEditable();
+  return [...booleanOperations.map(([id,label,key])=>({label,shortcut:'Alt Shift '+key,enabled,run:()=>combineSelection(id)})),{label:'Flatten',shortcut:'Alt Shift F',enabled,run:()=>combineSelection('flatten')}];
+}
 function frameSelection(){safe(()=>{if(!selectedIds.size)return;setSelection([editor.frame_selection(selectionJson())]);refresh();toast('Selection framed');});}
 function createComponentSelection(){safe(()=>{if(!selectedIds.size)return;setSelection([editor.create_component_selection(selectionJson())]);refresh();toast('Component created');});}
 function combineVariantSelection(){safe(()=>{setSelection([editor.combine_variants(selectionJson())]);refresh();toast('Component set created');});}
@@ -396,6 +438,8 @@ function selectionActions(){
     {label:'Combine as variants',visible:canCombineVariants(doc,shapes),run:combineVariantSelection},
     {label:'Add variant',visible:shape?.component?.type==='master'||!!componentSetFrame(doc,shape?.id),run:addVariantSelection},
     {label:'Frame selection',shortcut:'Ctrl/⌘ Alt G',run:frameSelection},
+    ...(maskable()?[{label:maskLabel(),shortcut:'Ctrl ⌘ M',enabled:canvasEditable(),run:toggleMask}]:[]),
+    ...booleanActions().filter(a=>a.enabled&&(a.label==='Flatten'||shapes.length>1||shape?.boolean)),
     button('add-auto-layout','Add Flex Layout','Shift A'),
     {label:'Remove layout',visible:!!shape?.auto_layout,run:()=>update({...shape,auto_layout:null})},
     button('group-layers','Group selection','Ctrl/⌘ G'),
@@ -550,12 +594,13 @@ function renderLayers(force=false) {
     button.className = 'layer' + (selectedIds.has(shape.id) ? ' active' : '');
     button.setAttribute('aria-pressed', String(selectedIds.has(shape.id)));
     const direction=shape.auto_layout?.direction,layoutIcon=['horizontal','vertical','grid'].includes(direction);
-    const glyph = document.createElement('span'); glyph.className = 'glyph'; glyph.innerHTML = icon(editorRole(shape)|| (shape.editor_meta?.text_path?'text-path':layoutIcon?'layout-'+direction:shape.kind));
+    const glyph = document.createElement('span'); glyph.className = 'glyph'; glyph.innerHTML = icon(editorRole(shape)|| (shape.editor_meta?.text_path?'text-path':layoutIcon?'layout-'+direction:shape.boolean?'boolean-'+shape.boolean:shape.kind));
     if(layoutIcon){glyph.title=direction==='grid'?'Grid Layout':direction==='horizontal'?'Flex Layout · Horizontal':'Flex Layout · Vertical';glyph.dataset.layout=direction;}
     if(componentType){glyph.innerHTML=icon(componentType==='set'?'component':'instance');glyph.classList.add('component-glyph');glyph.title=[glyph.title,componentType==='set'?'Component set':componentType==='master'?'Main component':'Component instance'].filter(Boolean).join(' · ');}
     if(shape.slot){button.classList.add('slot-layer');glyph.innerHTML=SLOT_GLYPH;glyph.title='Slot';}
     const name = document.createElement('span'); name.className = 'layer-name'; name.textContent = shape.name;
     button.append(glyph, name);
+    if(shape.mask){glyph.innerHTML=icon('mask');glyph.title='Mask';const tag=document.createElement('span');tag.className='layer-mask-tag';tag.textContent='Mask';button.append(tag);}
     button.classList.toggle('is-hidden',!!shape.hidden);
     button.onclick = event => {
       if (event.shiftKey) setSelection(layerRange(listed, layerAnchor, shape.id));
@@ -765,13 +810,14 @@ function renderPropertiesNow() {
   renderComponentProperties(shape);
   renderSlotInspector(shape);
   const lockTargets=shapes.filter(s=>!inheritedLock(s));$('lock-panel').hidden=!shapes.length;$('toggle-lock').disabled=!lockTargets.length;setTextIfChanged($('toggle-lock'),lockTargets.length?(lockTargets.every(s=>s.locked)?'Unlock selection':'Lock selection'):'Locked by parent');setTextIfChanged($('lock-status'),shapes.some(s=>lockedInTree(s,pageShapes()))?'Locked layers cannot be edited on the canvas. Use the inspector or unlock their parent.':'Ctrl/Cmd Shift L');
+  updateBooleanMenu();updateMaskControls();
   if(!canvasEditable()){editingGradient=0;activeGradient=null;editingPath=0;activeNode=-1;}
   if(!editingPaint(shape,gradientChannel)?.appearance?.[gradientField()]||!visibleInTree(shape,pageShapes())){editingGradient=0;activeGradient=null;}
   if(activeGradient?.part==='stop'&&activeGradient.index>=editingPaint(shape,gradientChannel)?.appearance?.[gradientField()]?.stops.length)activeGradient=null;
   $('node-actions').hidden=!editingPath||!shape?.points?.length;
-  if(activeNode>=(shape?.points?.length??0))activeNode=-1;
-  setTextIfChanged($('split-node'),shape?.closed?'Open path at anchor':'Split path at anchor');$('split-node').disabled=activeNode<0||(!shape?.closed&&(activeNode===0||activeNode===(shape?.points?.length??0)-1));
-  setTextIfChanged($('node-caption'),activeNode<0?'Select an anchor':`Anchor ${activeNode+1} of ${shape.points.length}`);
+  if(activeNode>=anchorCount(shape))activeNode=-1;
+  setTextIfChanged($('split-node'),shape?.closed?'Open path at anchor':'Split path at anchor');$('split-node').disabled=activeNode<0||!!shape?.subpaths?.length||(!shape?.closed&&(activeNode===0||activeNode===(shape?.points?.length??0)-1));
+  setTextIfChanged($('node-caption'),activeNode<0?'Select an anchor':`Anchor ${activeNode+1} of ${anchorCount(shape)}`);
   for(const id of ['delete-node','smooth-node','corner-node'])$(id).disabled=activeNode<0;
   $('auto-layout-panel').hidden=shape?.kind!=='frame';
   const excluded=new Set(transformedSelection().map(s=>s.id));
@@ -837,14 +883,14 @@ function renderPropertiesNow() {
   $('image-section').hidden=shape.kind!=='image';
   const paint=appearance(shape);$('opacity').value=Math.round(paint.opacity*100);$('fill-opacity').value=(paint.fill_opacity??1)*100;setTextIfChanged($('fill-opacity-value'),Number(((paint.fill_opacity??1)*100).toFixed(1))+'%');$('stroke-opacity').value=(paint.stroke_opacity??1)*100;$('image-opacity').value=(paint.image_opacity??paint.fill_opacity??1)*100;$('corner-radius').value=paint.corner_radius;$('radius-row').hidden=!['rectangle','frame','image'].includes(shape.kind);$('fill-enabled').checked=paint.fill_enabled;$('stroke-enabled').checked=paint.stroke_enabled;$('stroke-color').value=appearance(editingPaint(shape,'stroke')).stroke_color;
   const rounded=['rectangle','frame','image'].includes(shape.kind);$('independent-corners').parentElement.hidden=!rounded;$('independent-corners').checked=!!paint.corner_radii;$('corner-values').hidden=!rounded||!paint.corner_radii;$('corner-radius').disabled=!!paint.corner_radii;for(let i=0;i<4;i++)$('corner-'+i).value=paint.corner_radii?.[i]??paint.corner_radius;
-  $('paint-label').parentElement.hidden=shape.kind==='group';
+  $('paint-label').parentElement.hidden=shape.kind==='group'&&!shape.boolean;
   if(shape.image){$('image-mode').value=shape.image.mode;$('image-zoom').value=shape.image.zoom;$('image-x').value=Math.round(shape.image.offset_x*100);$('image-y').value=Math.round(shape.image.offset_y*100);$('image-crop-fields').hidden=shape.image.mode==='fit';}
   const chromeLimits=chromeBreakpoints(shape.device_chrome_breakpoints);$('chrome-tablet-width').value=chromeLimits.tablet;$('chrome-desktop-width').value=chromeLimits.desktop;$('device-chrome-breakpoints').hidden=shape.device_chrome_hidden||!['auto','auto-apple'].includes(shape.device_chrome);
   $('device-chrome-section').hidden=shape.kind!=='frame';$('frame-section').hidden=shape.kind!=='frame';$('clip-content').checked=!!shape.clip_content;$('device-chrome').value=shape.device_chrome&&shape.device_chrome!=='none'?shape.device_chrome:'auto';$('show-device-chrome').disabled=!!shape.parent_id;$('show-device-chrome').checked=!!shape.device_chrome&&shape.device_chrome!=='none'&&!shape.device_chrome_hidden;$('device-chrome-style').hidden=!$('show-device-chrome').checked;for(const value of ['portrait','landscape'])$('frame-'+value).setAttribute('aria-pressed',String(value==='portrait'?shape.height>=shape.width:shape.width>shape.height));
   $('stroke-alignment').value=paint.stroke_alignment??'center';$('stroke-alignment-row').hidden=!!shape.points?.length&&!shape.closed;
   $('stroke-endpoints').hidden=!shape.points?.length||shape.closed;for(const end of ['start','end'])$('stroke-'+end).value=paint['stroke_'+end]??'default';
   $('stroke-dash').value=paint.stroke_dash?.join(', ')??'';$('stroke-dash-offset').value=paint.stroke_dash_offset??0;$('stroke-cap').value=paint.stroke_cap??'round';$('stroke-join').value=paint.stroke_join??'round';$('stroke-miter-limit').value=paint.stroke_miter_limit??10;$('miter-limit-row').hidden=(paint.stroke_join??'round')!=='miter';
-  $('stroke-section').hidden = shape.kind==='group'; $('stroke-width').value = shape.stroke_width ?? 2;$('vector-edit-controls').hidden=!vectorTools.includes(shape.kind);
+  $('stroke-section').hidden = shape.kind==='group'&&!shape.boolean; $('stroke-width').value = shape.stroke_width ?? 2;$('vector-edit-controls').hidden=!vectorTools.includes(shape.kind);
   setTextIfChanged($('paint-label'),'Fill');
   for(const channel of ['fill','stroke'])renderGradientControls($(channel==='fill'?'gradient-controls':'stroke-gradient-controls'),editingPaint(shape,channel),s=>{activeGradient=null;update(s);},{channel,editing:editingGradient===shape.id&&gradientChannel===channel,active:gradientChannel===channel?activeGradient:null,toggle:()=>{if(!canvasEditable()){toast('Unlock the layer or its parent to edit on canvas');return;}const was=editingGradient===shape.id&&gradientChannel===channel;setTool('select');gradientChannel=channel;editingGradient=was?0:shape.id;activeGradient=null;renderProperties();draw();}});
   $('solid-fill-controls').hidden=!!paint.gradient;
@@ -870,7 +916,7 @@ function rasterEntry(data){
 function playPrototype(){safe(()=>{const frames=prototypeFrames(doc);if(!frames.length){toast('Add a frame to present a prototype');return;}let chosen=current();while(chosen&&chosen.kind!=='frame')chosen=doc.shapes.find(s=>s.id===chosen.parent_id);const start=frames.find(s=>s.id===chosen?.id)??frames.find(s=>s.flow_name&&s.page_id===doc.active_page)??frames.find(s=>s.flow_name)??frames.find(s=>s.page_id===doc.active_page)??frames[0];presentPrototype(doc,start.id,editor,drawShape,async shapes=>{await Promise.all(shapes.filter(s=>s.image).map(s=>rasterEntry(s.image.data_url).promise));});});}
 function drawShape(shape, target=ctx) {
   const ctx=target,a=appearance(shape),fill=fn=>withPaintOpacity(ctx,shape.kind==='image'?{...a,fill_opacity:a.image_opacity??a.fill_opacity}:a,'fill',fn),stroke=fn=>withPaintOpacity(ctx,a,'stroke',fn);
-  if (shape.hidden||shape.kind==='group'||editorRole(shape)) return;
+  if (shape.hidden||paintsNothing(shape)||editorRole(shape)) return;
   ctx.save();
   if(shape.rotation){ctx.translate(shape.x,shape.y);ctx.rotate(-shape.rotation*Math.PI/180);ctx.translate(-shape.x,-shape.y);}
   ctx.fillStyle = a.fill_enabled&&shape.kind!=='image'?canvasFill(ctx,shape):shape.fill;ctx.strokeStyle=a.stroke_enabled?canvasFill(ctx,shape,'stroke'):a.stroke_color;ctx.lineWidth=shape.stroke_width??2;ctx.lineCap=a.stroke_cap??'round';ctx.lineJoin=a.stroke_join??'round';ctx.miterLimit=a.stroke_miter_limit??10;ctx.setLineDash(a.stroke_dash??[]);ctx.lineDashOffset=a.stroke_dash_offset??0;
@@ -1287,7 +1333,7 @@ function bind() {
   $('group-layers').onclick=groupSelection; $('ungroup-layers').onclick=ungroupSelection;
   $('apply-scale').onclick=()=>safe(()=>{const shapes=transformedSelection(),box=bounds(selectionShapes());if(box) updateMany(scaleShapes(shapes,box,Number($('scale-percent').value)/100));});
   $('stroke-width').onchange=()=>{if(current()) update({...current(),stroke_width:Number($('stroke-width').value)}); renderProperties();};
-  $('edit-path').onclick=()=>{if(!canvasEditable()){toast('Unlock the layer or its parent to edit on canvas');return;}if(current()?.points?.length){if(tool!=='select')setTool('select');editingGradient=0;activeGradient=null;editingPath=editingPath?0:current().id;activeNode=-1;renderProperties(); $('hint').textContent=editingPath?'Drag anchors or handles · Alt-drag an anchor to create handles · Enter to finish':'Double-click a vector to edit points'; draw();}};
+  $('edit-path').onclick=()=>{if(!canvasEditable()){toast('Unlock the layer or its parent to edit on canvas');return;}if(current()?.points?.length&&!current().boolean){if(tool!=='select')setTool('select');editingGradient=0;activeGradient=null;editingPath=editingPath?0:current().id;activeNode=-1;renderProperties(); $('hint').textContent=editingPath?'Drag anchors or handles · Alt-drag an anchor to create handles · Enter to finish':'Double-click a vector to edit points'; draw();}};
   document.addEventListener('pointerdown',event=>{ if(!event.target.closest('.tool-group')) editorDOM.querySelectorAll('.tool-group').forEach(el=>el.open=false); });
   const showShortcuts = () => { editorDOM.querySelector('.file-menu').open = false; $('shortcuts-dialog').showModal(); };
   for (const id of ['shortcuts','nav-help']) $(id).onclick = showShortcuts;
@@ -1295,6 +1341,8 @@ function bind() {
   const commands=[['create-component','Create component','Components','Ctrl/⌘ Alt K','Select ordinary layers'],['combine-variants','Combine as variants','Components','','Select two or more main components'],['add-variant','Add variant','Components','','Select a main component or component set'],['insert-instance','Insert instance','Components','','Select a main component'],['nav-assets','Browse components','Components'],['push-style-overrides','Push text and styles to main','Components','','Select an instance with text or style overrides'],['select-instance-root','Select outer instance','Components','','Select a child of an instance'],['go-nested-main','Go to nested main component','Components','','Select a nested component layer'],['add-auto-layout','Add Flex Layout','Layout','Shift A','Select layers without a layout'],['group-layers','Group selection','Layers','Ctrl/⌘ G','Select sibling layers'],['ungroup-layers','Ungroup selection','Layers','Ctrl/⌘ Shift G','Select a group'],['duplicate','Duplicate selection','Layers','Ctrl/⌘ D','Select layers'],['delete','Delete selection','Layers','Delete','Select layers'],['undo','Undo','History','Ctrl/⌘ Z','No edits to undo'],['redo','Redo','History','Ctrl/⌘ Shift Z','No edits to redo'],['place-image','Place image or SVG','Drawing','Ctrl/⌘ Shift K'],['add-page','New page','Pages'],['rename-page','Rename page','Pages'],['delete-page','Delete page','Pages','','Keep at least one page'],['menu-new-design','New design','Files'],['browse-drafts','All projects','Files'],['cloud-files','Cloud files','Files'],['open','Open design','Files'],['save','Save local copy','Files','Ctrl/⌘ S'],['export-artwork','Export artwork','Files'],['export','Export pages / project','Files'],['present-prototype','Present prototype','Prototype'],['shortcuts','Keyboard shortcuts','Help','?']].filter(([id])=>!staticHost||id!=='cloud-files').map(([id,label,category,shortcut,unavailable])=>({label,category,shortcut,unavailable,enabled:()=>{const b=$(id);return !!b&&!b.disabled&&(['undo','redo','place-image'].includes(id)||![...editorDOM.querySelectorAll('[hidden]')].some(el=>!['file-panel','pages-panel','assets-panel'].includes(el.id)&&el.contains(b)));},run:()=>$(id).click()}));
   commands.push({label:'Show / hide selection',category:'Layers',shortcut:'Ctrl/⌘ Shift H',enabled:()=>selectedIds.size>0,run:toggleSelectionVisibility},{label:'Rename layer',category:'Layers',shortcut:'Ctrl/⌘ R',enabled:()=>!!current(),run:renameSelection},{label:'Lock / unlock selection',category:'Layers',shortcut:'Ctrl/⌘ Shift L',enabled:()=>selectionShapes().some(s=>!inheritedLock(s)),run:toggleSelectionLock});
   commands.push({label:'Remove layout',category:'Layout',shortcut:'Alt Shift A',enabled:()=>selectionShapes().some(s=>s.auto_layout),unavailable:'Select a Flex Layout or Grid Layout frame',run:removeAutoLayout});
+  commands.push({label:'Use as mask / remove mask',category:'Layers',shortcut:'Ctrl ⌘ M',enabled:maskable,unavailable:'Select layers outside a Boolean layer',run:toggleMask});
+  for(const [id,label,key] of [...booleanOperations.map(([id,label,key])=>[id,label+' selection',key]),['flatten','Flatten','F']])commands.push({label,category:'Layers',shortcut:'Alt Shift '+key,enabled:()=>canCombine(selectionShapes()),unavailable:'Select shapes or vectors',run:()=>combineSelection(id)});
   commands.push({label:'Frame selection',category:'Layout',shortcut:'Ctrl/⌘ Alt G',enabled:()=>selectedIds.size>0,unavailable:'Select sibling layers',run:frameSelection});
   commands.push(...[['front','Bring to front',']'],['back','Send to back','['],['forward','Bring forward','Ctrl/⌘ ]'],['backward','Send backward','Ctrl/⌘ [']].map(([direction,label,shortcut])=>({label,shortcut,category:'Layers',enabled:()=>selectedIds.size>0,unavailable:'Select layers',run:()=>arrangeSelection(direction)})));
   const showIconLibrary=installIconLibrary({insert:(svg,name)=>safe(()=>placeSvg(parseSvg(svg,name))),notify:toast});
@@ -1956,6 +2004,8 @@ function bind() {
     if(editingPath&&!mod&&['delete','backspace'].includes(key)){event.preventDefault();if(activeNode>=0)$('delete-node').click();else toast('Select an anchor to delete, or press Enter to finish editing');return;}
     if(editingPath&&activeNode>=0&&!mod&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();const s=current(),nodes=anchors(s),a=nodes[activeNode],amount=event.shiftKey?10:1,dx=event.key==='ArrowLeft'?-amount:event.key==='ArrowRight'?amount:0,dy=event.key==='ArrowUp'?-amount:event.key==='ArrowDown'?amount:0;a.x+=dx;a.y+=dy;a.in.x+=dx;a.in.y+=dy;a.out.x+=dx;a.out.y+=dy;update(reshape(s,nodes));return;}
     if(!mod&&event.shiftKey&&key==='g'){event.preventDefault();guidesVisible=!guidesVisible;renderProperties();draw();toast(guidesVisible?'Layout guides shown':'Layout guides hidden');return;}
+    if(event.code==='KeyM'&&event.ctrlKey&&(event.metaKey||event.altKey)&&!event.shiftKey&&selectedIds.size){event.preventDefault();if(!canvasEditable())toast('Unlock the selection first');else if(maskable())toggleMask();return;}
+    const combine=booleanShortcut(event);if(combine&&selectedIds.size){event.preventDefault();if(canvasEditable())combineSelection(combine);else toast('Unlock the selection first');return;}
     if(!mod&&event.altKey&&event.shiftKey&&key==='a'){event.preventDefault();removeAutoLayout();return;}
     if(!mod&&!event.altKey&&event.shiftKey&&key==='a'&&selectedIds.size){event.preventDefault();$('add-auto-layout').click();return;}
     if(mod && event.shiftKey && key==='k'){event.preventDefault();$('place-image').click();return;}
@@ -2036,7 +2086,7 @@ try {
   if(stored&&!recoveryBlocked)local.adopt(editor.snapshot());
   updateRecovery=localRecovery({session:local,host:editorDOM.querySelector('.left-footer'),download:downloadLocalCopy,load:loadDesign,report:toast});
   if(requestedProject?.kind!=='cloud'&&!recoveryBlocked)try{const recovery=local.recovery();if(recovery){editor.load(recovery.body);editor.clear_history();local.restore(recovery);toast('Recovered unsaved local changes');}}catch(error){recoveryBlocked=true;toast(error.message);}
-  updateInspectorLayout=installInspectorLayout();updateToolbelt=installToolbelt({action:key=>{if(key==='code'){setTool('select');development.activate('development');}else if(key==='media')$('place-image').click();else{development.activate('design');setTool('spec');}},modeChanged:mode=>{setTool(mode==='draw'?'pencil':'select');development?.activate(mode==='dev'?'inspect':mode==='motion'?'motion':'design');motionTools?.mode(mode==='motion');}});updateAutoLayoutInspector=installAutoLayoutInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateLayoutSizing=installLayoutSizing({selection:selectionShapes,all:pageShapes,change:updateMany});updateVariables=installVariables({document:()=>doc,current,change:update,history:action=>{editor[action]();refresh();},save:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();}),pageMode:(id,collection,mode)=>safe(()=>{editor.set_page_variable_mode(id,collection,mode);refresh();}),mode:(id,collection,mode)=>safe(()=>{editor.set_variable_mode(id,collection,mode);refresh();})});updateCompactInspector=installCompactInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateContextualActions=installContextualActions({current,change:update,shapes:pageShapes});updateRectangleInspector=installRectangleInspector({current,change:update});updatePaintPopovers=installPaintPopovers({current,change:update,document:()=>doc,colorStyles:{read:()=>doc.color_styles??[],edit:(...args)=>colorStyleControls.edit(...args),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();})},saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});installLayerDrop($('layers'),(id,target,position,ids,copy)=>safe(()=>{if(copy){setSelection(JSON.parse(editor.duplicate_drop_layers(JSON.stringify(ids),target,position)));}else{editor.drop_layers(JSON.stringify(ids),target,position);setSelection(ids);}refresh();}),{onDestinationChange:id=>{layerDragDestination=id;scheduleViewportDraw();},destinationParent:(target,position)=>layerDropParent(pageShapes(),target,position),destinationName:(target,position)=>layerDropDestination(pageShapes(),target,position,activePage()?.name??'Page'),project:(target,position,deltaX,ids)=>projectLayerDrop(pageShapes(),target,position,deltaX,ids),dropReason:(ids,target,position,copy)=>layerDropReason(pageShapes(),ids,target,position,copy),canDrop:(ids,target,position,copy)=>layerDropAllowed(pageShapes(),ids,target,position,copy),selection:()=>[...selectedIds],previewLayers:ids=>pageShapes().reverse().filter(s=>ids.includes(s.id)).map(s=>({name:s.name,icon:icon(componentLabelType(s)?(componentLabelType(s)==='master'?'component':'instance'):s.auto_layout?.direction?'layout-'+s.auto_layout.direction:s.kind)})),collapse:row=>row.dispatchEvent(new Event('layer-drag-collapse')),expand:row=>row.dispatchEvent(new Event('layer-drag-expand'))});bind(); updateFigmaInspector=installFigmaInspector({current,change:update});
+  updateInspectorLayout=installInspectorLayout();installBooleanMenu();installMaskControls();updateToolbelt=installToolbelt({action:key=>{if(key==='code'){setTool('select');development.activate('development');}else if(key==='media')$('place-image').click();else{development.activate('design');setTool('spec');}},modeChanged:mode=>{setTool(mode==='draw'?'pencil':'select');development?.activate(mode==='dev'?'inspect':mode==='motion'?'motion':'design');motionTools?.mode(mode==='motion');}});updateAutoLayoutInspector=installAutoLayoutInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateLayoutSizing=installLayoutSizing({selection:selectionShapes,all:pageShapes,change:updateMany});updateVariables=installVariables({document:()=>doc,current,change:update,history:action=>{editor[action]();refresh();},save:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();}),pageMode:(id,collection,mode)=>safe(()=>{editor.set_page_variable_mode(id,collection,mode);refresh();}),mode:(id,collection,mode)=>safe(()=>{editor.set_variable_mode(id,collection,mode);refresh();})});updateCompactInspector=installCompactInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateContextualActions=installContextualActions({current,change:update,shapes:pageShapes});updateRectangleInspector=installRectangleInspector({current,change:update});updatePaintPopovers=installPaintPopovers({current,change:update,document:()=>doc,colorStyles:{read:()=>doc.color_styles??[],edit:(...args)=>colorStyleControls.edit(...args),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();})},saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});installLayerDrop($('layers'),(id,target,position,ids,copy)=>safe(()=>{if(copy){setSelection(JSON.parse(editor.duplicate_drop_layers(JSON.stringify(ids),target,position)));}else{editor.drop_layers(JSON.stringify(ids),target,position);setSelection(ids);}refresh();}),{onDestinationChange:id=>{layerDragDestination=id;scheduleViewportDraw();},destinationParent:(target,position)=>layerDropParent(pageShapes(),target,position),destinationName:(target,position)=>layerDropDestination(pageShapes(),target,position,activePage()?.name??'Page'),project:(target,position,deltaX,ids)=>projectLayerDrop(pageShapes(),target,position,deltaX,ids),dropReason:(ids,target,position,copy)=>layerDropReason(pageShapes(),ids,target,position,copy),canDrop:(ids,target,position,copy)=>layerDropAllowed(pageShapes(),ids,target,position,copy),selection:()=>[...selectedIds],previewLayers:ids=>pageShapes().reverse().filter(s=>ids.includes(s.id)).map(s=>({name:s.name,icon:icon(componentLabelType(s)?(componentLabelType(s)==='master'?'component':'instance'):s.auto_layout?.direction?'layout-'+s.auto_layout.direction:s.kind)})),collapse:row=>row.dispatchEvent(new Event('layer-drag-collapse')),expand:row=>row.dispatchEvent(new Event('layer-drag-expand'))});bind(); updateFigmaInspector=installFigmaInspector({current,change:update});
   updateTextStyles=installTextStyleControls({current,change:update,document:()=>doc,save:(style,layer)=>safe(()=>{const id=editor.save_text_style(JSON.stringify(style),layer);refresh();return id;}),apply:id=>safe(()=>{editor.apply_text_style(selectionJson(),id);refresh();}),remove:id=>safe(()=>{editor.remove_text_style(id);refresh();})});
   colorStyleControls=installColorStyleControls({textLayout,current,document:()=>doc,save:(style,layer,stroke)=>saveDocumentStyle('color',style,layer,stroke),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();}),remove:id=>removeDocumentStyle('color',id),saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();}});
   const effectHost=document.createElement('div'),effectHeading=document.createElement('div');effectHost.append(effectHeading);pageEffectStyles=createEffectStyleControls(effectHost,effectHeading,renderShadowControls);

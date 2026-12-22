@@ -686,8 +686,17 @@ const interfaceIconPaths = {
   "chevrons-up": "M5 12l7-7 7 7M5 19l7-7 7 7",
   "chevrons-down": "M5 5l7 7 7-7M5 12l7 7 7-7",
 };
+// Editor-only glyphs. They are not part of the synced icon library above.
+const toolIconPaths = {
+  "boolean-exclude": "M4 4h11v5h5v11H9v-5H4ZM9 9h6v6H9Z",
+  "boolean-intersect": "M4 4h11v11H4ZM9 9h11v11H9ZM9 12l3-3M9 15l6-6M12 15l3-3",
+  "boolean-subtract": "M4 4h11v5H9v6H4ZM15 9h5v11H9v-5",
+  "boolean-union": "M4 4h11v5h5v11H9v-5H4Z",
+  "mask": "M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16ZM12 4a5 8 0 0 0 0 16M15 5v14M18 7v10",
+  "flatten": "M12 3v11M7 9l5 5 5-5M4 20h16",
+};
 export const iconWeights={light:1,regular:1.5,bold:2.5};
-export function icon(name,weight='regular') { return `<svg class="app-icon" viewBox="0 0 24 24" fill="${filledIcons.includes(name)?'currentColor':'none'}" stroke="${filledIcons.includes(name)?'none':'currentColor'}" stroke-width="${iconWeights[weight]??1.5}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${interfaceIconPaths[name] || iconPaths[name] || iconPaths.rectangle}"/></svg>`; }
+export function icon(name,weight='regular') { return `<svg class="app-icon" viewBox="0 0 24 24" fill="${filledIcons.includes(name)?'currentColor':'none'}" stroke="${filledIcons.includes(name)?'none':'currentColor'}" stroke-width="${iconWeights[weight]??1.5}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${interfaceIconPaths[name] || (iconPaths[name]??toolIconPaths[name]) || iconPaths.rectangle}"/></svg>`; }
 export function installIcons() { document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon)); document.querySelectorAll('[data-tool]').forEach(el => el.innerHTML = icon(el.dataset.tool)+(el.dataset.label ? `<span>${el.dataset.label}</span><kbd>${el.querySelector('kbd')?.textContent||''}</kbd>` : '')); for (const id of ['undo','redo']) document.getElementById(id).innerHTML = icon(id); }
 
 // Starters use component identity while remaining freely editable controls.

@@ -3,6 +3,8 @@ import {textureSvg,resolvePatternPaints} from './paint-textures.js';
 import {paintLayers} from './paints.js';
 import {effectBlur} from './effect-values.js';
 import {sceneToWorld} from './rotation.js';
+import {paintsNothing} from './boolean.js';
+import {maskRuns} from './masks.js';
 import {strokeAlignment,strokePadding,strokeTips} from './stroke-tips.js';
 import {alignedStrokeSvg} from './stroke-alignment.js';
 import {compositeGeometry,visibleShadows,effectSurfaceSize} from './shadows.js';
@@ -28,9 +30,9 @@ export function exportSize(box,scale,format,shapes=[]){
  const width=Math.max(1,Math.ceil(box.width*scale)),height=Math.max(1,Math.ceil(box.height*scale));
  // PDF pages embed the same raster rendering as PNG, so the same limits apply.
  if(format==='png'||format==='jpeg'||format==='pdf'){
-  const {geometry,children}=compositeGeometry(shapes,appearance);
+  const {geometry,children,masked}=compositeGeometry(shapes,appearance);
   const pixels=area=>{const size=effectSurfaceSize(area,scale);if(size.scale<scale)throw new Error('Effect buffer is too large. Reduce export scale or the size of the layer and its shadows.');return size.width*size.height;};
-  const peak=s=>{const box=geometry.get(s.id)?.content;if(!box)return 0;let childPeak=0;for(const child of children.get(s.id)??[])childPeak=Math.max(childPeak,peak(child));const style=appearance(s),shadows=visibleShadows(style),layerBlur=effectBlur(style,'layer_blur');if(style.stroke_enabled){const aligned=strokeAlignment(s)!=='center',tips=strokeTips(s).length>0;if(aligned||tips){const pad=strokePadding(s)+(aligned?1:0);childPeak=Math.max(childPeak,(aligned?2:1)*pixels({width:s.width+2*pad,height:s.height+2*pad}));}}if((!style.blend_mode||style.blend_mode==='pass-through')&&style.opacity===1&&!shadows.length&&!layerBlur)return childPeak;const base=pixels(box);let maskPeak=0;for(const shadow of shadows){const pad=(shadow.kind==='inner'?Math.abs(shadow.spread??0):Math.max(0,shadow.spread??0))+1.5*shadow.blur;maskPeak=Math.max(maskPeak,4*pixels({width:box.width+2*pad,height:box.height+2*pad}));}const combined=layerBlur||(shadows.length&&(style.opacity<1||(style.blend_mode&&style.blend_mode!=='pass-through')))?pixels(geometry.get(s.id).output):0;return base+Math.max(childPeak,combined+maskPeak);};
+  const peak=s=>{const box=geometry.get(s.id)?.content;if(!box)return 0;let childPeak=0;for(const {mask,layers} of maskRuns(children.get(s.id))){let run=0;for(const child of layers)run=Math.max(run,peak(child));if(mask){const area=masked.get(mask.id);if(!area)continue;run=2*pixels(area)+Math.max(run,peak(mask));}childPeak=Math.max(childPeak,run);}const style=appearance(s),shadows=visibleShadows(style),layerBlur=effectBlur(style,'layer_blur');if(style.stroke_enabled){const aligned=strokeAlignment(s)!=='center',tips=strokeTips(s).length>0;if(aligned||tips){const pad=strokePadding(s)+(aligned?1:0);childPeak=Math.max(childPeak,(aligned?2:1)*pixels({width:s.width+2*pad,height:s.height+2*pad}));}}if((!style.blend_mode||style.blend_mode==='pass-through')&&style.opacity===1&&!shadows.length&&!layerBlur)return childPeak;const base=pixels(box);let maskPeak=0;for(const shadow of shadows){const pad=(shadow.kind==='inner'?Math.abs(shadow.spread??0):Math.max(0,shadow.spread??0))+1.5*shadow.blur;maskPeak=Math.max(maskPeak,4*pixels({width:box.width+2*pad,height:box.height+2*pad}));}const combined=layerBlur||(shadows.length&&(style.opacity<1||(style.blend_mode&&style.blend_mode!=='pass-through')))?pixels(geometry.get(s.id).output):0;return base+Math.max(childPeak,combined+maskPeak);};
   let buffers=0;for(const root of children.get(0)??[])buffers=Math.max(buffers,peak(root));
   if(width>8192||height>8192||width*height>16_777_216||width*height+buffers>67_108_864)throw new Error('Raster export is too large. Reduce scale or export a smaller selection (8192 px per edge, 16 megapixels maximum).');
  }
@@ -47,7 +49,7 @@ export function svgDocument(shapes,box,scale,background,textLayout,transformPain
  const size=exportSize(box,scale,'svg');
  const outline=s=>{if(s.points?.length)return vectorSvg(s);if(s.kind==='ellipse')return `<ellipse cx="${s.x+s.width/2}" cy="${s.y+s.height/2}" rx="${s.width/2}" ry="${s.height/2}" ${paintAttributes(s)}/>`;if(s.kind==='text')return textSvg(s,textLayout(s));return roundedSvg(s,paintAttributes(s));};
  const paint=s=>{
-  if(s.kind==='group')return '';
+  if(paintsNothing(s))return '';
   if(s.kind==='image')return `<clipPath id="image-clip-${s.id}">${roundedSvg(s)}</clipPath><g clip-path="url(#image-clip-${s.id})" opacity="${appearance(s).image_opacity??appearance(s).fill_opacity??1}">${imageSvg(s)}</g>${roundedSvg(s,paintAttributes({...s,appearance:{...appearance(s),fill_enabled:false}}))}`;
   if(s.points?.length)return vectorSvg(s);
   if(s.kind==='ellipse')return `<ellipse cx="${s.x+s.width/2}" cy="${s.y+s.height/2}" rx="${s.width/2}" ry="${s.height/2}" ${paintAttributes(s)}/>`;

@@ -26,8 +26,8 @@ The beta promise is routine component-based screen work. These are the missing o
 partial tools a designer doing that work would reach for, most common first.
 
 **Priority 1: everyday tools**
-1. **Boolean operations** (Union, Subtract, Intersect, Exclude) and **Flatten**.
-2. **Masks** (Use as mask).
+1. ~~**Boolean operations** (Union, Subtract, Intersect, Exclude) and **Flatten**.~~ Built 2026-12-22 on `feat/boolean-operations`; not yet merged. Text cannot be combined or flattened yet.
+2. ~~**Masks** (Use as mask).~~ Built 2026-12-22 on `feat/masks`; not yet merged to `main`.
 3. **Outline stroke**.
 4. **Alt-drag to duplicate on the canvas.** Today it only works in the Layers panel.
 5. **Flip and rotate 90°/180° for every layer type.** Today they're rectangles only.
@@ -138,7 +138,7 @@ partial tools a designer doing that work would reach for, most common first.
 | --- | --- | --- |
 | Layout guides | Has | Shift G |
 | Pixel grid, Rulers, Outlines, Pixel preview | Missing | |
-| Show slices, Frame outlines, Mask outlines | Missing | No masks to outline |
+| Show slices, Frame outlines, Mask outlines | Missing | |
 | Comments, Annotations visibility | Not checked | |
 | Memory usage, Additional labels | Missing | Low priority |
 | Minimize UI, Show/Hide UI | Partial | Panels collapse and dock; no single hide-UI toggle found |
@@ -154,7 +154,7 @@ partial tools a designer doing that work would reach for, most common first.
 | Frame selection, Group, Ungroup | Has | |
 | Wrap in new section, Convert to section, Convert to frame | Missing | |
 | Set as thumbnail | Missing | |
-| Use as mask | Missing | |
+| Use as mask | Has | Alpha, Vector and Luminance; Ctrl Cmd M or Ctrl Alt M; kept in SVG, raster and web export and in Figma imports (branch, 2026-12-22). Not directly on a page: see the UI reference |
 | Build this with code | Out of scope | Figma AI; PixlPrfct exports code and supports MCP agents instead |
 | Add auto layout, hug and fill | Has | Flex and CSS grid |
 | Suggest auto layout | Missing | |
@@ -169,8 +169,9 @@ partial tools a designer doing that work would reach for, most common first.
 | Bring to front / forward, Send backward / to back | Has | |
 | Flip horizontal / vertical | Partial | Rectangles only |
 | Rotate 180°, 90° left / right | Partial | Rotate 90° on rectangles only |
-| Flatten, Outline stroke | Missing | |
-| Boolean groups: Union, Subtract, Intersect, Exclude | Missing | |
+| Flatten | Partial | Alt Shift F. Shapes and vectors, not text (branch, 2026-12-22) |
+| Outline stroke | Missing | |
+| Boolean groups: Union, Subtract, Intersect, Exclude | Partial | Editable originals, selection-header menu, Alt Shift U/S/I/E. Text is refused; Figma imports still arrive as flattened paths (branch, 2026-12-22) |
 | Show/Hide, Lock/Unlock | Has | |
 | Hide other layers | Missing | |
 | Collapse layers | Has | |

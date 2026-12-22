@@ -29,7 +29,7 @@ pub(crate) fn roots(shapes: &[Shape], ids: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-fn unlocked(shapes: &[Shape], ids: &[u32]) -> Result<(), String> {
+pub(crate) fn unlocked(shapes: &[Shape], ids: &[u32]) -> Result<(), String> {
     for &id in ids {
         let mut node = shapes.iter().find(|s| s.id == id);
         while let Some(s) = node {
@@ -66,8 +66,23 @@ pub(crate) fn fit(shapes: &mut [Shape], index: usize, children: &[usize]) {
     if children.is_empty() {
         shapes[index].width = 0.0;
         shapes[index].height = 0.0;
+        shapes[index].clear_outline();
         return;
     }
+    if !shapes[index].boolean.is_empty() {
+        crate::boolean::rebuild(shapes, index, &children);
+        return;
+    }
+    // Masked layers show only inside their mask, so the masks set the bounds.
+    let mut masked = false;
+    let children: Vec<_> = children
+        .into_iter()
+        .filter(|&c| {
+            let mask = !shapes[c].mask.is_empty();
+            masked |= mask;
+            mask || !masked
+        })
+        .collect();
     let x = children
         .iter()
         .map(|&c| shapes[c].visual_bounds().0)
@@ -90,6 +105,17 @@ pub(crate) fn fit(shapes: &mut [Shape], index: usize, children: &[usize]) {
             y + h
         })
         .fold(f64::NEG_INFINITY, f64::max);
+    place(
+        shapes,
+        index,
+        x,
+        y,
+        (right - x).max(1.0),
+        (bottom - y).max(1.0),
+    );
+}
+
+pub(crate) fn place(shapes: &mut [Shape], index: usize, x: f64, y: f64, width: f64, height: f64) {
     // Refitting a rotated group changes its local origin. Rebase the subtree
     // so that unedited children do not move on the canvas when bounds change.
     let (sin, cos) = shapes[index].rotation.to_radians().sin_cos();
@@ -119,13 +145,82 @@ pub(crate) fn fit(shapes: &mut [Shape], index: usize, children: &[usize]) {
     let group = &mut shapes[index];
     group.x = x + tx;
     group.y = y + ty;
-    group.width = (right - x).max(1.0);
-    group.height = (bottom - y).max(1.0);
+    group.width = width;
+    group.height = height;
 }
 
 #[wasm_bindgen]
 impl Editor {
     pub fn group_many(&mut self, json: &str) -> Result<u32, String> {
+        let (document, id) = self.grouped(json)?;
+        self.commit(document)?;
+        self.next_id = self.next_id.max(id + 1);
+        Ok(id)
+    }
+
+    pub fn ungroup_many(&mut self, json: &str) -> Result<String, String> {
+        let ids = roots(&self.document.shapes, &self.selection_ids(json)?);
+        unlocked(&self.document.shapes, &ids)?;
+        let containers: Vec<_> = self
+            .document
+            .shapes
+            .iter()
+            .filter(|s| ids.contains(&s.id) && s.is_container() && s.component.is_none())
+            .cloned()
+            .collect();
+        if containers.is_empty() {
+            return Err("Select a group or frame to ungroup".into());
+        }
+        let mut document = self.document.clone();
+        let mut selected = vec![];
+        // Replacing each container in paint order preserves its children's
+        // stacking relative to siblings, including when ungrouping many groups.
+        for container in &containers {
+            let children: Vec<_> = document
+                .shapes
+                .iter()
+                .filter(|s| s.parent_id == container.id)
+                .map(|s| {
+                    let mut child = s.clone();
+                    child.parent_id = container.parent_id;
+                    child
+                })
+                .collect();
+            selected.extend(children.iter().map(|s| s.id));
+            document.shapes.retain(|s| s.parent_id != container.id);
+            let slot = document
+                .shapes
+                .iter()
+                .position(|s| s.id == container.id)
+                .unwrap();
+            document.shapes.splice(slot..=slot, children);
+        }
+        selected.extend(
+            ids.into_iter()
+                .filter(|id| !containers.iter().any(|s| s.id == *id)),
+        );
+        self.commit(document)?;
+        Ok(serde_json::to_string(&selected).unwrap())
+    }
+
+    pub fn rename_group(&mut self, id: u32, name: &str) -> Result<(), String> {
+        if name.trim().is_empty() || name.len() > 256 {
+            return Err("Enter a group name between 1 and 256 characters".into());
+        }
+        let mut document = self.document.clone();
+        let group = document
+            .shapes
+            .iter_mut()
+            .find(|s| s.id == id && s.kind == "group" && s.page_id == document.active_page)
+            .ok_or("Group not found")?;
+        group.name = name.trim().into();
+        self.commit(document)
+    }
+}
+
+impl Editor {
+    /// The document with the selection grouped, and the new group's ID.
+    pub(crate) fn grouped(&self, json: &str) -> Result<(Document, u32), String> {
         let ids = roots(&self.document.shapes, &self.selection_ids(json)?);
         unlocked(&self.document.shapes, &ids)?;
         if self.next_id == u32::MAX {
@@ -205,9 +300,9 @@ impl Editor {
         group.guide_style = 0;
         group.image = None;
         group.typography = None;
-        group.points.clear();
-        group.handles.clear();
-        group.closed = false;
+        group.clear_outline();
+        group.boolean.clear();
+        group.mask.clear();
         group.text.clear();
         group.hidden = false;
         group.locked = false;
@@ -235,67 +330,6 @@ impl Editor {
                 s.layout_item = LayoutItem::default();
             }
         }
-        self.commit(document)?;
-        self.next_id = self.next_id.max(id + 1);
-        Ok(id)
-    }
-
-    pub fn ungroup_many(&mut self, json: &str) -> Result<String, String> {
-        let ids = roots(&self.document.shapes, &self.selection_ids(json)?);
-        unlocked(&self.document.shapes, &ids)?;
-        let containers: Vec<_> = self
-            .document
-            .shapes
-            .iter()
-            .filter(|s| ids.contains(&s.id) && s.is_container() && s.component.is_none())
-            .cloned()
-            .collect();
-        if containers.is_empty() {
-            return Err("Select a group or frame to ungroup".into());
-        }
-        let mut document = self.document.clone();
-        let mut selected = vec![];
-        // Replacing each container in paint order preserves its children's
-        // stacking relative to siblings, including when ungrouping many groups.
-        for container in &containers {
-            let children: Vec<_> = document
-                .shapes
-                .iter()
-                .filter(|s| s.parent_id == container.id)
-                .map(|s| {
-                    let mut child = s.clone();
-                    child.parent_id = container.parent_id;
-                    child
-                })
-                .collect();
-            selected.extend(children.iter().map(|s| s.id));
-            document.shapes.retain(|s| s.parent_id != container.id);
-            let slot = document
-                .shapes
-                .iter()
-                .position(|s| s.id == container.id)
-                .unwrap();
-            document.shapes.splice(slot..=slot, children);
-        }
-        selected.extend(
-            ids.into_iter()
-                .filter(|id| !containers.iter().any(|s| s.id == *id)),
-        );
-        self.commit(document)?;
-        Ok(serde_json::to_string(&selected).unwrap())
-    }
-
-    pub fn rename_group(&mut self, id: u32, name: &str) -> Result<(), String> {
-        if name.trim().is_empty() || name.len() > 256 {
-            return Err("Enter a group name between 1 and 256 characters".into());
-        }
-        let mut document = self.document.clone();
-        let group = document
-            .shapes
-            .iter_mut()
-            .find(|s| s.id == id && s.kind == "group" && s.page_id == document.active_page)
-            .ok_or("Group not found")?;
-        group.name = name.trim().into();
-        self.commit(document)
+        Ok((document, id))
     }
 }
