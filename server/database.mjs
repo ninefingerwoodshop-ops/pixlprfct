@@ -37,10 +37,22 @@ export async function connectDatabase(config) {
     close = async () => connection.close();
   } else if (config.engine === 'postgres') {
     const {Pool} = await import('pg');
-    connection = new Pool(await postgresPoolOptions(config));
+    connection = new Pool({...await postgresPoolOptions(config),keepAlive:true});
+    // A dropped idle connection is routine (pooler restarts, network changes,
+    // sleep). The pool discards it and reconnects on the next query; without a
+    // listener Node would exit instead.
+    connection.on('error',error=>console.error('Database connection lost; reconnecting on the next request.',error.code??error.message));
     const execute = async (client,sql,args,mode) => {const result=await client.query(postgresSQL(sql),args);return mode==='all'?result.rows.map(numbers):{changes:result.rowCount};};
     query = (sql,args=[],mode='all') => execute(connection,sql,args,mode);
-    batch = async (statements,options={}) => {const client=await connection.connect();try{await client.query('BEGIN');const result=[];for(const s of statements)result.push({meta:await execute(client,s.sql,s.args,'run')});verifyBatch(result,options);await client.query('COMMIT');return result;}catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}};
+    batch = async (statements,options={}) => {
+      const client=await connection.connect();let lost;
+      // The pool stops listening while a client is checked out.
+      const onError=error=>{lost=error;};client.on('error',onError);
+      try{await client.query('BEGIN');const result=[];for(const s of statements)result.push({meta:await execute(client,s.sql,s.args,'run')});verifyBatch(result,options);await client.query('COMMIT');return result;}
+      // Report the original failure, and never reuse a client that could not roll back.
+      catch(error){await client.query('ROLLBACK').catch(failure=>{lost??=failure;});throw error;}
+      finally{client.release(lost);client.removeListener('error',onError);}
+    };
     close=()=>connection.end();
   } else {
     const {createPool} = await import('mysql2');
