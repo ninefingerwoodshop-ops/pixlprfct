@@ -3,6 +3,7 @@ import {visualBounds} from './rotation.js';
 import {strokePadding} from './stroke-tips.js';
 import {paintChildren} from './stacking.js';
 import {paintsNothing} from './boolean.js';
+import {maskRuns,maskBox} from './masks.js';
 export function visibleShadows(style){return(style?.shadows??[]).filter(s=>s.visible!==false&&s.opacity>0);}
 
 // Gaussian tails are bounded at three standard deviations. Negative spread can
@@ -34,16 +35,20 @@ export function shadowFilter(id,box,shadows){
 const union=(a,b)=>!a?b:!b?a:{x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),width:Math.max(a.x+a.width,b.x+b.width)-Math.min(a.x,b.x),height:Math.max(a.y+a.height,b.y+b.height)-Math.min(a.y,b.y)};
 const intersect=(a,b)=>{if(!a)return null;const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y),r=Math.min(a.x+a.width,b.x+b.width),d=Math.min(a.y+a.height,b.y+b.height);return r>x&&d>y?{x,y,width:r-x,height:d-y}:null;};
 export function compositeGeometry(shapes,styleOf){
- const children=paintChildren(shapes),geometry=new Map();
+ const children=paintChildren(shapes),geometry=new Map(),masked=new Map();
  const visit=s=>{
   const a=styleOf(s);if(s.hidden||a.opacity===0){geometry.set(s.id,{content:null,output:null});return null;}
   const pad=a.stroke_enabled?strokePadding(s,a):0;
   const visual=visualBounds(s);
   let content=paintsNothing(s)?null:{x:visual.x-pad,y:visual.y-pad,width:visual.width+2*pad,height:visual.height+2*pad};
-  for(const child of children.get(s.id)??[]){let box=visit(child);if(s.kind==='frame'&&s.clip_content)box=intersect(box,visual);content=union(content,box);}
+  for(const {mask,layers} of maskRuns(children.get(s.id))){
+   let box=null;for(const child of layers)box=union(box,visit(child));
+   if(mask){const limit=maskBox(mask,visit(mask));box=limit&&intersect(box,limit);masked.set(mask.id,box);}
+   if(s.kind==='frame'&&s.clip_content)box=intersect(box,visual);content=union(content,box);
+  }
   const output=blurBounds(shadowBounds(content,a.shadows),effectBlur(a,'layer_blur'));geometry.set(s.id,{content,output});return output;
  };
- let bounds=null;for(const s of children.get(0)??[])bounds=union(bounds,visit(s));return{children,geometry,bounds};
+ let bounds=null;for(const s of children.get(0)??[])bounds=union(bounds,visit(s));return{children,geometry,bounds,masked};
 }
 
 // Preview buffers have a fixed pixel budget; extreme zoom is sampled at a lower

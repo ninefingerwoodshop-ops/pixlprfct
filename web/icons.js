@@ -692,6 +692,7 @@ const toolIconPaths = {
   "boolean-intersect": "M4 4h11v11H4ZM9 9h11v11H9ZM9 12l3-3M9 15l6-6M12 15l3-3",
   "boolean-subtract": "M4 4h11v5H9v6H4ZM15 9h5v11H9v-5",
   "boolean-union": "M4 4h11v5h5v11H9v-5H4Z",
+  "mask": "M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16ZM12 4a5 8 0 0 0 0 16M15 5v14M18 7v10",
   "flatten": "M12 3v11M7 9l5 5 5-5M4 20h16",
 };
 export const iconWeights={light:1,regular:1.5,bold:2.5};

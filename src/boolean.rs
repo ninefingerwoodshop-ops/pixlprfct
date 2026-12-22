@@ -652,6 +652,9 @@ impl Editor {
         while let Some(id) = pending.pop() {
             let s = shapes.iter().find(|s| s.id == id).unwrap();
             combinable(s)?;
+            if !s.mask.is_empty() && !ids.contains(&id) {
+                return Err("Remove the mask before combining or flattening these layers".into());
+            }
             pending.extend(shapes.iter().filter(|c| c.parent_id == id).map(|c| c.id));
         }
         Ok(())

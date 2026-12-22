@@ -2,6 +2,7 @@ import {paintLayers} from './paints.js';
 import {effectBlur} from './effect-values.js';
 import {sceneToWorld} from './rotation.js';
 import {paintsNothing} from './boolean.js';
+import {maskRuns,silhouette,luminanceToAlpha} from './masks.js';
 import {visibleShadows,compositeGeometry,effectSurfaceSize,drawShadow,shadowFilter,layerBlurFilter} from './shadows.js';
 export function appearance(s) {
   return s.appearance??{opacity:1,corner_radius:0,fill_enabled:!s.points?.length||!!s.closed,stroke_enabled:!!s.points?.length,stroke_color:s.points?.length?s.fill:'#000000'};
@@ -25,10 +26,10 @@ export function paintAttributes(s){const a=appearance(s);return `fill="${a.fill_
 // dark overlaps when a translucent frame contains overlapping children.
 export function drawScene(shapes,context,paint) {
  shapes=sceneToWorld(shapes);
- const {children,geometry}=compositeGeometry(shapes,appearance);
- const visit=(s,target)=>{
-  if(s.hidden)return;const a=appearance(s);if(a.opacity===0)return;
-  const content=c=>{if(!paintsNothing(s))for(const layer of paintLayers(s)){c.save();const blend=layer.appearance?.paint_blend_mode??'normal';c.globalCompositeOperation=blend==='normal'?'source-over':blend==='plus-lighter'?'lighter':blend;paint(layer,c);c.restore();}c.save();if(s.kind==='frame'&&s.clip_content){if(s.rotation){c.translate(s.x,s.y);c.rotate(-s.rotation*Math.PI/180);}c.beginPath();c.roundRect(s.rotation?0:s.x,s.rotation?0:s.y,s.width,s.height,radii(s));c.clip();if(s.rotation){c.rotate(s.rotation*Math.PI/180);c.translate(-s.x,-s.y);}}for(const child of children.get(s.id)??[])visit(child,c);c.restore();};
+ const {children,geometry,masked}=compositeGeometry(shapes,appearance);
+ const visit=(s,target,outline=false)=>{
+  if(s.hidden)return;if(outline)s=silhouette(s);const a=appearance(s);if(a.opacity===0)return;
+  const content=c=>{if(!paintsNothing(s))for(const layer of paintLayers(s)){c.save();const blend=layer.appearance?.paint_blend_mode??'normal';c.globalCompositeOperation=blend==='normal'?'source-over':blend==='plus-lighter'?'lighter':blend;paint(layer,c);c.restore();}c.save();if(s.kind==='frame'&&s.clip_content){if(s.rotation){c.translate(s.x,s.y);c.rotate(-s.rotation*Math.PI/180);}c.beginPath();c.roundRect(s.rotation?0:s.x,s.rotation?0:s.y,s.width,s.height,radii(s));c.clip();if(s.rotation){c.rotate(s.rotation*Math.PI/180);c.translate(-s.x,-s.y);}}for(const run of maskRuns(children.get(s.id)))drawRun(run,c,outline);c.restore();};
    const blend=a.blend_mode??'pass-through',shadows=visibleShadows(a),layerBlur=effectBlur(a,'layer_blur');if(blend==='pass-through'&&a.opacity===1&&!shadows.length&&!layerBlur){content(target);return;}
   const box=geometry.get(s.id)?.content;if(!box)return;const density=Math.hypot(target.getTransform().a,target.getTransform().b),size=effectSurfaceSize(box,density),surface=new OffscreenCanvas(size.width,size.height),layer=surface.getContext('2d');layer.setTransform(size.scale,0,0,size.scale,-box.x*size.scale,-box.y*size.scale);content(layer);
   const sourceBox={...box,width:size.width/size.scale,height:size.height/size.scale};
@@ -38,13 +39,32 @@ export function drawScene(shapes,context,paint) {
   if(layerBlur||(shadows.length&&(a.opacity<1||blend!=='pass-through'))){const output=geometry.get(s.id).output,outSize=effectSurfaceSize(output,density),combined=new OffscreenCanvas(outSize.width,outSize.height),c=combined.getContext('2d');c.setTransform(outSize.scale,0,0,outSize.scale,-output.x*outSize.scale,-output.y*outSize.scale);compose(c);if(layerBlur)target.filter=`blur(${layerBlur*density/2}px)`;target.drawImage(combined,output.x,output.y,outSize.width/outSize.scale,outSize.height/outSize.scale);}else compose(target);
   target.restore();
  };
+ // The masked layers and their mask are drawn apart, then the mask's
+ // transparency or brightness decides how much of the layers is kept.
+ const drawRun=({mask,layers},target,outline)=>{
+  if(!mask){for(const child of layers)visit(child,target,outline);return;}
+  const box=masked.get(mask.id);if(!box)return;
+  const density=Math.hypot(target.getTransform().a,target.getTransform().b),size=effectSurfaceSize(box,density);
+  const surface=()=>{const c=new OffscreenCanvas(size.width,size.height).getContext('2d');c.setTransform(size.scale,0,0,size.scale,-box.x*size.scale,-box.y*size.scale);return c;};
+  const art=surface(),cover=surface();
+  for(const child of layers)visit(child,art,outline);
+  visit(mask,cover,outline||mask.mask==='vector');
+  if(mask.mask==='luminance'&&!outline)luminanceToAlpha(cover,size.width,size.height);
+  art.setTransform(1,0,0,1,0,0);art.globalAlpha=1;art.globalCompositeOperation='destination-in';art.drawImage(cover.canvas,0,0);
+  target.drawImage(art.canvas,box.x,box.y,size.width/size.scale,size.height/size.scale);
+ };
  for(const root of children.get(0)??[])visit(root,context);
 }
 export function sceneSvg(shapes,paint){
  shapes=sceneToWorld(shapes);
- const {geometry,children:childMap}=compositeGeometry(shapes,appearance);
- const visit=s=>{if(s.hidden)return '';const a=appearance(s);let children=(childMap.get(s.id)??[]).map(visit).join('');if(s.kind==='frame'&&s.clip_content)children=`<g clip-path="url(#frame-clip-${s.id})">${children}</g>`;const filter=shadowFilter(`shadows-${s.id}`,geometry.get(s.id)?.content,a.shadows),blur=layerBlurFilter(`blur-${s.id}`,geometry.get(s.id)?.output,effectBlur(a,'layer_blur'));return `<g opacity="${a.opacity}"${a.blend_mode&&a.blend_mode!=='pass-through'?` style="isolation:isolate;mix-blend-mode:${a.blend_mode}"`:''}>${blur?`<defs>${blur}</defs><g filter="url(#blur-${s.id})">`:""}${filter?`<defs>${filter}</defs><g filter="url(#shadows-${s.id})">`:""}${paintsNothing(s)?'':paintLayers(s).map(layer=>{const blend=layer.appearance?.paint_blend_mode;return blend&&blend!=='normal'?`<g style="mix-blend-mode:${blend}">${paint(layer)}</g>`:paint(layer);}).join('')}${children}${filter?"</g>":""}${blur?"</g>":""}</g>`;};
- return shapes.filter(s=>!s.parent_id).map(visit).join('');
+ const {geometry,children:childMap,masked}=compositeGeometry(shapes,appearance);
+ const drawRun=({mask,layers},outline)=>{
+  if(!mask)return layers.map(s=>visit(s,outline)).join('');
+  const box=masked.get(mask.id);if(!box)return '';
+  return `<mask id="mask-${mask.id}" maskUnits="userSpaceOnUse" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" style="mask-type:${mask.mask==='luminance'&&!outline?'luminance':'alpha'}">${visit(mask,outline||mask.mask==='vector')}</mask><g mask="url(#mask-${mask.id})">${layers.map(s=>visit(s,outline)).join('')}</g>`;
+ };
+ const visit=(s,outline=false)=>{if(s.hidden)return '';if(outline)s=silhouette(s);const a=appearance(s);let children=maskRuns(childMap.get(s.id)).map(run=>drawRun(run,outline)).join('');if(s.kind==='frame'&&s.clip_content)children=`<g clip-path="url(#frame-clip-${s.id})">${children}</g>`;const filter=shadowFilter(`shadows-${s.id}`,geometry.get(s.id)?.content,a.shadows),blur=layerBlurFilter(`blur-${s.id}`,geometry.get(s.id)?.output,effectBlur(a,'layer_blur'));return `<g opacity="${a.opacity}"${a.blend_mode&&a.blend_mode!=='pass-through'?` style="isolation:isolate;mix-blend-mode:${a.blend_mode}"`:''}>${blur?`<defs>${blur}</defs><g filter="url(#blur-${s.id})">`:""}${filter?`<defs>${filter}</defs><g filter="url(#shadows-${s.id})">`:""}${paintsNothing(s)?'':paintLayers(s).map(layer=>{const blend=layer.appearance?.paint_blend_mode;return blend&&blend!=='normal'?`<g style="mix-blend-mode:${blend}">${paint(layer)}</g>`:paint(layer);}).join('')}${children}${filter?"</g>":""}${blur?"</g>":""}</g>`;};
+ return shapes.filter(s=>!s.parent_id).map(s=>visit(s)).join('');
 }
 
 export function withPaintOpacity(ctx,style,kind,paint){const alpha=ctx.globalAlpha;ctx.globalAlpha=alpha*(style[kind+'_opacity']??1);try{paint();}finally{ctx.globalAlpha=alpha;}}

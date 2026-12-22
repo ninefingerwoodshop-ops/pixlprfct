@@ -13,6 +13,8 @@ import {inputBaseControl} from './input-base.js';
 import {fontImports} from './google-fonts.js';
 import {controlMarkup,controlCss,controlPreviewStates,controlWithStates} from './controls.js';
 import {paintsNothing} from './boolean.js';
+import {maskRuns,maskBox,maskOver,silhouette} from './masks.js';
+import {compositeGeometry} from './shadows.js';
 import {visualBounds,rotatedContains,worldShape,ancestorsOf,sceneToWorld} from './rotation.js';
 import {appearance,radii} from './appearance.js';
 import {textStyle,letterSpacing,textTransform} from './typography.js';
@@ -44,6 +46,21 @@ export function compileCssScene(shapes,{variables={collections:[],values:[]},pag
  const vars={collections:variables.collections??[],values:variables.values??[]},byId=new Map(shapes.map(s=>[s.id,s])),children=new Map(),rules=[],warnings=new Set(),renderedControls=[],layerCss={};
  for(const s of shapes){const parent=byId.has(s.parent_id)?s.parent_id:0;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(s);}
  for(const s of shapes)if(s.boolean)children.delete(s.id);
+ // Masks are SVG definitions, so masked layers stay ordinary, editable HTML.
+ const maskSource=(mask,id,origin)=>{
+  const subtree=[],outline=mask.mask==='vector';const collect=s=>{subtree.push({...(outline?silhouette(s):s),parent_id:s.id===mask.id?0:s.parent_id,mask:s.id===mask.id?'':s.mask});for(const c of children.get(s.id)??[])collect(c);};collect(mask);
+  const area=maskBox(mask,compositeGeometry(sceneToWorld(subtree),appearance).bounds),x=Math.floor(area?.x??0),y=Math.floor(area?.y??0),box={x,y,width:Math.max(1,Math.ceil((area?.x??0)+(area?.width??0))-x),height:Math.max(1,Math.ceil((area?.y??0)+(area?.height??0))-y)};
+  const at=`x="${box.x-origin.x}" y="${box.y-origin.y}" width="${box.width}" height="${box.height}"`;
+  const art=area?svgDocument(subtree,box,1,null,textLayout).replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/,`<svg $1${at}`):'';
+  return `<svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0"><mask id="${id}" maskUnits="userSpaceOnUse" ${at} style="mask-type:${mask.mask==='luminance'?'luminance':'alpha'}">${art}</mask></svg>`;
+ };
+ const childrenHtml=(s,modes)=>maskRuns(children.get(s.id)).map(({mask,layers})=>{
+  const html=layers.map(c=>visit(c,s,modes)).join('');if(!mask)return html;
+  // The mask itself keeps its place in the layout but does not paint.
+  const own=visit(mask,s,modes);rules.push(`.px-node-${mask.id},.px-node-${mask.id} *{visibility:hidden!important}`);
+  if(!s.auto_layout){const id=`px-mask-${mask.id}`;return `${own}${maskSource(mask,id,s)}<div class="px-mask" style="position:absolute;inset:0;pointer-events:none;mask:url(#${id}) no-clip">${html}</div>`;}
+  return own+layers.filter(c=>!c.hidden).map(c=>{const id=`px-mask-${mask.id}-${c.id}`;rules.push(`.px-node-${c.id}{mask:url(#${id}) no-clip}`);if(c.rotation&&['frame','group'].includes(c.kind))warnings.add(`${c.name}: a rotated layer under a mask in auto layout may be cut in the wrong place in CSS.`);return maskSource(mask,id,visualBounds(c));}).join('')+html;
+ }).join('');
  const visit=(s,parent,modes=pageModes)=>{
   if(s.hidden)return '';const ruleStart=rules.length;modes={...modes,...s.variable_modes};const a=appearance(s),layout=s.auto_layout,item=hasHugControlHeight(s)?{...s.layout_item,fill_height:false,min_height:null,max_height:null}:s.layout_item??{},flow=parent?.auto_layout&&!item.absolute;
   const style={position:flow?'relative':'absolute',width:px(s.width),height:px(s.height),'flex-shrink':'0','border-radius':s.kind==='ellipse'?'50%':radii(s).map(px).join(' ')};
@@ -117,10 +134,11 @@ export function compileCssScene(shapes,{variables={collections:[],values:[]},pag
   if(vector&&s.kind==='text'){const t=textStyle(s);rules.push(`.px-node-${s.id}>.px-paint text{font-family:${quoted(t.font_family)},sans-serif;font-size:${px(t.font_size)};font-weight:${t.font_weight};letter-spacing:${letterSpacing(t)}px}`);}
   layerCss[s.id]=rules.slice(ruleStart).join('\n');
   const controlHtml=interactive?native:native.replaceAll(' class="px-control"',' tabindex="-1" class="px-control"');
-  const contentHtml=`<div class="px-node px-node-${s.id} ${layoutClass(s)}" data-px-id="${s.id}" data-layer="${escapeHtml(s.name)}"${layout?.direction==='grid'&&layout.grid?.masonry?` data-masonry="" data-masonry-hug="${!!layout.hug_height&&!item.fill_height}"`:""}${flow&&parent.auto_layout?.direction==='grid'&&parent.auto_layout.grid?.masonry?` data-masonry-item="" data-masonry-column="${(item.grid_cell?.row==null&&!item.grid_cell?.area?item.grid_cell?.column:null)??''}"`:""}${s.kind==='text'?' data-control-text=""':''}${s.component?` data-component="${escapeHtml(s.name)}"`:''}>${content}${(children.get(s.id)??[]).map(c=>visit(c,s,modes)).join('')}${controlHtml}</div>`;
+  const contentHtml=`<div class="px-node px-node-${s.id} ${layoutClass(s)}" data-px-id="${s.id}" data-layer="${escapeHtml(s.name)}"${layout?.direction==='grid'&&layout.grid?.masonry?` data-masonry="" data-masonry-hug="${!!layout.hug_height&&!item.fill_height}"`:""}${flow&&parent.auto_layout?.direction==='grid'&&parent.auto_layout.grid?.masonry?` data-masonry-item="" data-masonry-column="${(item.grid_cell?.row==null&&!item.grid_cell?.area?item.grid_cell?.column:null)??''}"`:""}${s.kind==='text'?' data-control-text=""':''}${s.component?` data-component="${escapeHtml(s.name)}"`:''}>${content}${childrenHtml(s,modes)}${controlHtml}</div>`;
   if(container&&s.rotation&&flow){rules.push(`.px-node-${s.id}{position:absolute;left:${s.x-rotated.x}px;top:${s.y-rotated.y}px}`);return `<div style="position:relative;flex-shrink:0;width:${rotated.width}px;height:${rotated.height}px">${contentHtml}</div>`;}
   return contentHtml;
  };
+ if(interactive&&shapes.some(s=>s.mask))rules.push('.px-mask .px-node{pointer-events:auto}');
  if(interactive)for(const shape of shapes)rules.push(motionCss(shape));
  if(responsiveExport)for(const shape of shapes)for(const rule of shape.layout_media??[])rules.push(`@media ${rule.query}{.${layoutClass(shape)}{${Object.entries(rule.declarations).map(([k,v])=>`${k}:${v}`).join(';')}}}`);
  const html=(children.get(0)??[]).map(s=>visit(s,null)).join('');
@@ -161,7 +179,9 @@ function measuredGrid(node,s,shapes){
  });
  return plan;
 }
+// Every mask over a layer or its ancestors must include the point.
+const insideMasks=(s,p,geometry)=>{for(let node=s;node;node=geometry.find(n=>n.id===node.parent_id)){const mask=maskOver(node,geometry);if(mask&&(mask._rotationHit?!rotatedContains(mask._rotationHit,p):p.x<mask.x||p.x>mask.x+mask.width||p.y<mask.y||p.y>mask.y+mask.height))return false;}return true;};
 export function mountCssCanvas(canvas,onLayout=()=>{}){
  const host=document.createElement('div');host.style.cssText='position:absolute;inset:0;overflow:hidden;pointer-events:none';canvas.before(host);const shadow=host.attachShadow({mode:'open'}),style=document.createElement('style'),scene=document.createElement('div');scene.className='px-scene';scene.style.transformOrigin='0 0';shadow.append(style,scene);const masonry=mountMasonry(scene,onLayout);let previous='',geometry=[];
- return {hide(){host.hidden=true;},render(shapes,options,pan,zoom){host.hidden=false;const result=compileCssScene(shapes,options),key=result.html+result.css;shapes=result.shapes;if(key!==previous){style.textContent=result.css;scene.innerHTML=result.html;previous=key;}scene.style.transform=`translate(${pan.x}px,${pan.y}px) scale(${zoom})`;masonry.layout();const origin=host.getBoundingClientRect();geometry=shapes.map(s=>{const node=scene.querySelector(`[data-px-id="${s.id}"]`);if(!node)return {...s,hidden:true};const _gridLayout=measuredGrid(node,s,shapes);const inherited=ancestorsOf(s,shapes).some(p=>p.rotation),pose=worldShape(s,shapes);if(inherited||(['frame','group'].includes(s.kind)&&s.rotation)){const b=visualBounds(pose);return {...b,rotation:0,_rotationHit:{...pose,_gridLayout},_gridLayout};}const r=node.getBoundingClientRect();const x=(r.x-origin.x-pan.x)/zoom,y=(r.y-origin.y-pan.y)/zoom,b=visualBounds(s);return {...s,_gridLayout,rotation:0,x,y,width:r.width/zoom,height:r.height/zoom,_rotationHit:s.rotation?{...s,x:s.x+x-b.x,y:s.y+y-b.y}:null};});return geometry;},hit(p){return [...geometry].reverse().find(s=>!paintsNothing(s)&&!s.hidden&&!s.locked&&(!s._rotationHit||rotatedContains(s._rotationHit,p))&&p.x>=s.x&&p.x<=s.x+s.width&&p.y>=s.y&&p.y<=s.y+s.height&&(()=>{let parent=geometry.find(n=>n.id===s.parent_id);while(parent){if(parent.clip_content&&(parent._rotationHit?!rotatedContains(parent._rotationHit,p):(p.x<parent.x||p.x>parent.x+parent.width||p.y<parent.y||p.y>parent.y+parent.height)))return false;parent=geometry.find(n=>n.id===parent.parent_id);}return true;})())?.id??0;}};
+ return {hide(){host.hidden=true;},render(shapes,options,pan,zoom){host.hidden=false;const result=compileCssScene(shapes,options),key=result.html+result.css;shapes=result.shapes;if(key!==previous){style.textContent=result.css;scene.innerHTML=result.html;previous=key;}scene.style.transform=`translate(${pan.x}px,${pan.y}px) scale(${zoom})`;masonry.layout();const origin=host.getBoundingClientRect();geometry=shapes.map(s=>{const node=scene.querySelector(`[data-px-id="${s.id}"]`);if(!node)return {...s,hidden:true};const _gridLayout=measuredGrid(node,s,shapes);const inherited=ancestorsOf(s,shapes).some(p=>p.rotation),pose=worldShape(s,shapes);if(inherited||(['frame','group'].includes(s.kind)&&s.rotation)){const b=visualBounds(pose);return {...b,rotation:0,_rotationHit:{...pose,_gridLayout},_gridLayout};}const r=node.getBoundingClientRect();const x=(r.x-origin.x-pan.x)/zoom,y=(r.y-origin.y-pan.y)/zoom,b=visualBounds(s);return {...s,_gridLayout,rotation:0,x,y,width:r.width/zoom,height:r.height/zoom,_rotationHit:s.rotation?{...s,x:s.x+x-b.x,y:s.y+y-b.y}:null};});return geometry;},hit(p){return [...geometry].reverse().find(s=>!paintsNothing(s)&&!s.hidden&&!s.locked&&(!s._rotationHit||rotatedContains(s._rotationHit,p))&&p.x>=s.x&&p.x<=s.x+s.width&&p.y>=s.y&&p.y<=s.y+s.height&&insideMasks(s,p,geometry)&&(()=>{let parent=geometry.find(n=>n.id===s.parent_id);while(parent){if(parent.clip_content&&(parent._rotationHit?!rotatedContains(parent._rotationHit,p):(p.x<parent.x||p.x>parent.x+parent.width||p.y<parent.y||p.y>parent.y+parent.height)))return false;parent=geometry.find(n=>n.id===parent.parent_id);}return true;})())?.id??0;}};
 }

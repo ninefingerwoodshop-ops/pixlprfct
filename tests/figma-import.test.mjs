@@ -57,6 +57,12 @@ test('embedded images are cached, converted to native image paints and missing i
 test('mixed text, masks, variables, prototypes and unsupported paints appear in the review report',async()=>{
  const {body,report}=await convertFigma(parsed([node('text','TEXT','page',{textData:{characters:'Read me',styleOverrideTable:[{}]},fontName:{family:'Inter',style:'Italic'},isMask:true,reactions:[{}],boundVariables:{x:1},fillPaints:[{type:'VIDEO'}]})]));load(body);assert.ok(report.warnings.length>=5);
 });
+test('masks keep clipping with their type inside a group or frame',async()=>{
+ const kids=type=>[node('f'+type,'FRAME'),node('m'+type,'ELLIPSE','f'+type,{mask:true,...(type&&{maskType:type})}),node('r'+type,'RECTANGLE','f'+type)];
+ const {body,report}=await convertFigma(parsed([...kids(''),...kids('OUTLINE'),...kids('LUMINANCE'),node('old','FRAME'),node('mold','ELLIPSE','old',{mask:true,maskIsOutline:true})])),shapes=load(body).shapes,mask=name=>shapes.find(s=>s.name===name).mask;
+ assert.deepEqual(['m','mOUTLINE','mLUMINANCE','mold'].map(mask),['alpha','vector','luminance','vector']);assert.equal(mask('r'),undefined);assert.ok(!report.warnings.some(w=>/mask/i.test(JSON.stringify(w))));
+ const page=await convertFigma(parsed([node('top','ELLIPSE','page',{mask:true})]));assert.equal(load(page.body).shapes[0].mask,undefined);assert.ok(page.report.warnings.some(w=>/directly on a page/.test(JSON.stringify(w))));
+});
 test('cycles, duplicate IDs, missing pages and overlarge text fail before creating a project',async()=>{
  for(const p of [parsed([node('a','FRAME','b'),node('b','FRAME','a')]),parsed([node('a','RECTANGLE'),node('a','RECTANGLE')]),{message:{nodeChanges:[]}},parsed([node('text','TEXT','page',{textData:{characters:'x'.repeat(10001)}})])])await assert.rejects(()=>convertFigma(p));
 });
