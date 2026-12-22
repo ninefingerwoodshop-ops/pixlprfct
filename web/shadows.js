@@ -2,6 +2,7 @@ import {effectBlur} from './effect-values.js';
 import {visualBounds} from './rotation.js';
 import {strokePadding} from './stroke-tips.js';
 import {paintChildren} from './stacking.js';
+import {paintsNothing} from './boolean.js';
 export function visibleShadows(style){return(style?.shadows??[]).filter(s=>s.visible!==false&&s.opacity>0);}
 
 // Gaussian tails are bounded at three standard deviations. Negative spread can
@@ -38,7 +39,7 @@ export function compositeGeometry(shapes,styleOf){
   const a=styleOf(s);if(s.hidden||a.opacity===0){geometry.set(s.id,{content:null,output:null});return null;}
   const pad=a.stroke_enabled?strokePadding(s,a):0;
   const visual=visualBounds(s);
-  let content=s.kind==='group'?null:{x:visual.x-pad,y:visual.y-pad,width:visual.width+2*pad,height:visual.height+2*pad};
+  let content=paintsNothing(s)?null:{x:visual.x-pad,y:visual.y-pad,width:visual.width+2*pad,height:visual.height+2*pad};
   for(const child of children.get(s.id)??[]){let box=visit(child);if(s.kind==='frame'&&s.clip_content)box=intersect(box,visual);content=union(content,box);}
   const output=blurBounds(shadowBounds(content,a.shadows),effectBlur(a,'layer_blur'));geometry.set(s.id,{content,output});return output;
  };

@@ -3,6 +3,7 @@ import {textureSvg,resolvePatternPaints} from './paint-textures.js';
 import {paintLayers} from './paints.js';
 import {effectBlur} from './effect-values.js';
 import {sceneToWorld} from './rotation.js';
+import {paintsNothing} from './boolean.js';
 import {strokeAlignment,strokePadding,strokeTips} from './stroke-tips.js';
 import {alignedStrokeSvg} from './stroke-alignment.js';
 import {compositeGeometry,visibleShadows,effectSurfaceSize} from './shadows.js';
@@ -47,7 +48,7 @@ export function svgDocument(shapes,box,scale,background,textLayout,transformPain
  const size=exportSize(box,scale,'svg');
  const outline=s=>{if(s.points?.length)return vectorSvg(s);if(s.kind==='ellipse')return `<ellipse cx="${s.x+s.width/2}" cy="${s.y+s.height/2}" rx="${s.width/2}" ry="${s.height/2}" ${paintAttributes(s)}/>`;if(s.kind==='text')return textSvg(s,textLayout(s));return roundedSvg(s,paintAttributes(s));};
  const paint=s=>{
-  if(s.kind==='group')return '';
+  if(paintsNothing(s))return '';
   if(s.kind==='image')return `<clipPath id="image-clip-${s.id}">${roundedSvg(s)}</clipPath><g clip-path="url(#image-clip-${s.id})" opacity="${appearance(s).image_opacity??appearance(s).fill_opacity??1}">${imageSvg(s)}</g>${roundedSvg(s,paintAttributes({...s,appearance:{...appearance(s),fill_enabled:false}}))}`;
   if(s.points?.length)return vectorSvg(s);
   if(s.kind==='ellipse')return `<ellipse cx="${s.x+s.width/2}" cy="${s.y+s.height/2}" rx="${s.width/2}" ry="${s.height/2}" ${paintAttributes(s)}/>`;

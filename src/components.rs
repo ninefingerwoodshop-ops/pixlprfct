@@ -33,6 +33,8 @@ const FIELDS: &[&str] = &[
     "points",
     "handles",
     "closed",
+    "subpaths",
+    "boolean",
     "clip_content",
     "overflow_scroll",
     "scroll_fixed",
