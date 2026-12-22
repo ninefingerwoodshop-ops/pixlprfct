@@ -26,7 +26,7 @@ The beta promise is routine component-based screen work. These are the missing o
 partial tools a designer doing that work would reach for, most common first.
 
 **Priority 1: everyday tools**
-1. **Boolean operations** (Union, Subtract, Intersect, Exclude) and **Flatten**.
+1. ~~**Boolean operations** (Union, Subtract, Intersect, Exclude) and **Flatten**.~~ Built 2026-12-22 on `feat/boolean-operations`; not yet merged. Text cannot be combined or flattened yet.
 2. **Masks** (Use as mask).
 3. **Outline stroke**.
 4. **Alt-drag to duplicate on the canvas.** Today it only works in the Layers panel.
@@ -169,8 +169,9 @@ partial tools a designer doing that work would reach for, most common first.
 | Bring to front / forward, Send backward / to back | Has | |
 | Flip horizontal / vertical | Partial | Rectangles only |
 | Rotate 180°, 90° left / right | Partial | Rotate 90° on rectangles only |
-| Flatten, Outline stroke | Missing | |
-| Boolean groups: Union, Subtract, Intersect, Exclude | Missing | |
+| Flatten | Partial | Alt Shift F. Shapes and vectors, not text (branch, 2026-12-22) |
+| Outline stroke | Missing | |
+| Boolean groups: Union, Subtract, Intersect, Exclude | Partial | Editable originals, selection-header menu, Alt Shift U/S/I/E. Text is refused; Figma imports still arrive as flattened paths (branch, 2026-12-22) |
 | Show/Hide, Lock/Unlock | Has | |
 | Hide other layers | Missing | |
 | Collapse layers | Has | |

@@ -1,6 +1,7 @@
 import {paintLayers} from './paints.js';
 import {effectBlur} from './effect-values.js';
 import {sceneToWorld} from './rotation.js';
+import {paintsNothing} from './boolean.js';
 import {visibleShadows,compositeGeometry,effectSurfaceSize,drawShadow,shadowFilter,layerBlurFilter} from './shadows.js';
 export function appearance(s) {
   return s.appearance??{opacity:1,corner_radius:0,fill_enabled:!s.points?.length||!!s.closed,stroke_enabled:!!s.points?.length,stroke_color:s.points?.length?s.fill:'#000000'};
@@ -27,7 +28,7 @@ export function drawScene(shapes,context,paint) {
  const {children,geometry}=compositeGeometry(shapes,appearance);
  const visit=(s,target)=>{
   if(s.hidden)return;const a=appearance(s);if(a.opacity===0)return;
-  const content=c=>{if(s.kind!=='group')for(const layer of paintLayers(s)){c.save();const blend=layer.appearance?.paint_blend_mode??'normal';c.globalCompositeOperation=blend==='normal'?'source-over':blend==='plus-lighter'?'lighter':blend;paint(layer,c);c.restore();}c.save();if(s.kind==='frame'&&s.clip_content){if(s.rotation){c.translate(s.x,s.y);c.rotate(-s.rotation*Math.PI/180);}c.beginPath();c.roundRect(s.rotation?0:s.x,s.rotation?0:s.y,s.width,s.height,radii(s));c.clip();if(s.rotation){c.rotate(s.rotation*Math.PI/180);c.translate(-s.x,-s.y);}}for(const child of children.get(s.id)??[])visit(child,c);c.restore();};
+  const content=c=>{if(!paintsNothing(s))for(const layer of paintLayers(s)){c.save();const blend=layer.appearance?.paint_blend_mode??'normal';c.globalCompositeOperation=blend==='normal'?'source-over':blend==='plus-lighter'?'lighter':blend;paint(layer,c);c.restore();}c.save();if(s.kind==='frame'&&s.clip_content){if(s.rotation){c.translate(s.x,s.y);c.rotate(-s.rotation*Math.PI/180);}c.beginPath();c.roundRect(s.rotation?0:s.x,s.rotation?0:s.y,s.width,s.height,radii(s));c.clip();if(s.rotation){c.rotate(s.rotation*Math.PI/180);c.translate(-s.x,-s.y);}}for(const child of children.get(s.id)??[])visit(child,c);c.restore();};
    const blend=a.blend_mode??'pass-through',shadows=visibleShadows(a),layerBlur=effectBlur(a,'layer_blur');if(blend==='pass-through'&&a.opacity===1&&!shadows.length&&!layerBlur){content(target);return;}
   const box=geometry.get(s.id)?.content;if(!box)return;const density=Math.hypot(target.getTransform().a,target.getTransform().b),size=effectSurfaceSize(box,density),surface=new OffscreenCanvas(size.width,size.height),layer=surface.getContext('2d');layer.setTransform(size.scale,0,0,size.scale,-box.x*size.scale,-box.y*size.scale);content(layer);
   const sourceBox={...box,width:size.width/size.scale,height:size.height/size.scale};
@@ -42,7 +43,7 @@ export function drawScene(shapes,context,paint) {
 export function sceneSvg(shapes,paint){
  shapes=sceneToWorld(shapes);
  const {geometry,children:childMap}=compositeGeometry(shapes,appearance);
- const visit=s=>{if(s.hidden)return '';const a=appearance(s);let children=(childMap.get(s.id)??[]).map(visit).join('');if(s.kind==='frame'&&s.clip_content)children=`<g clip-path="url(#frame-clip-${s.id})">${children}</g>`;const filter=shadowFilter(`shadows-${s.id}`,geometry.get(s.id)?.content,a.shadows),blur=layerBlurFilter(`blur-${s.id}`,geometry.get(s.id)?.output,effectBlur(a,'layer_blur'));return `<g opacity="${a.opacity}"${a.blend_mode&&a.blend_mode!=='pass-through'?` style="isolation:isolate;mix-blend-mode:${a.blend_mode}"`:''}>${blur?`<defs>${blur}</defs><g filter="url(#blur-${s.id})">`:""}${filter?`<defs>${filter}</defs><g filter="url(#shadows-${s.id})">`:""}${s.kind==='group'?'':paintLayers(s).map(layer=>{const blend=layer.appearance?.paint_blend_mode;return blend&&blend!=='normal'?`<g style="mix-blend-mode:${blend}">${paint(layer)}</g>`:paint(layer);}).join('')}${children}${filter?"</g>":""}${blur?"</g>":""}</g>`;};
+ const visit=s=>{if(s.hidden)return '';const a=appearance(s);let children=(childMap.get(s.id)??[]).map(visit).join('');if(s.kind==='frame'&&s.clip_content)children=`<g clip-path="url(#frame-clip-${s.id})">${children}</g>`;const filter=shadowFilter(`shadows-${s.id}`,geometry.get(s.id)?.content,a.shadows),blur=layerBlurFilter(`blur-${s.id}`,geometry.get(s.id)?.output,effectBlur(a,'layer_blur'));return `<g opacity="${a.opacity}"${a.blend_mode&&a.blend_mode!=='pass-through'?` style="isolation:isolate;mix-blend-mode:${a.blend_mode}"`:''}>${blur?`<defs>${blur}</defs><g filter="url(#blur-${s.id})">`:""}${filter?`<defs>${filter}</defs><g filter="url(#shadows-${s.id})">`:""}${paintsNothing(s)?'':paintLayers(s).map(layer=>{const blend=layer.appearance?.paint_blend_mode;return blend&&blend!=='normal'?`<g style="mix-blend-mode:${blend}">${paint(layer)}</g>`:paint(layer);}).join('')}${children}${filter?"</g>":""}${blur?"</g>":""}</g>`;};
  return shapes.filter(s=>!s.parent_id).map(visit).join('');
 }
 

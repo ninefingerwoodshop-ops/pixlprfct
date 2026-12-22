@@ -9,6 +9,7 @@ mod starter_defaults;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 mod arrangement;
+mod boolean;
 mod color_styles;
 mod document_order;
 mod editor_tools;
@@ -131,6 +132,14 @@ pub struct Shape {
     pub handles: Vec<[[f64; 2]; 2]>,
     #[serde(default)]
     pub closed: bool,
+    /// Further outlines of a compound path, such as holes. `points`, `handles`
+    /// and `closed` describe the first outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subpaths: Vec<boolean::Subpath>,
+    /// Set on a group whose children combine into one outline: `union`,
+    /// `subtract`, `intersect` or `exclude`. The outline is derived from them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub boolean: String,
     #[serde(default = "default_stroke")]
     pub stroke_width: f64,
 }
@@ -809,27 +818,37 @@ fn flatten_curve(p: [[f64; 2]; 4], depth: u8, output: &mut Vec<[f64; 2]>) {
     flatten_curve([p[0], a, d, f], depth + 1, output);
     flatten_curve([f, e, c, p[3]], depth + 1, output);
 }
-fn path_polyline(shape: &Shape) -> Vec<[f64; 2]> {
+fn path_polylines(shape: &Shape) -> Vec<(Vec<[f64; 2]>, bool)> {
     let world = |p: [f64; 2]| [shape.x + p[0] * shape.width, shape.y + p[1] * shape.height];
-    if shape.handles.is_empty() {
-        return shape.points.iter().map(|p| world(*p)).collect();
-    }
-    let mut result = vec![world(shape.points[0])];
-    let count = shape.points.len() - if shape.closed { 0 } else { 1 };
-    for i in 0..count {
-        let j = (i + 1) % shape.points.len();
-        flatten_curve(
-            [
-                world(shape.points[i]),
-                world(shape.handles[i][1]),
-                world(shape.handles[j][0]),
-                world(shape.points[j]),
-            ],
-            0,
-            &mut result,
-        );
-    }
-    result
+    let line = |outline: boolean::Subpath| {
+        if outline.handles.is_empty() {
+            return outline.points.iter().map(|p| world(*p)).collect();
+        }
+        let mut result = vec![world(outline.points[0])];
+        let count = outline.points.len() - usize::from(!outline.closed);
+        for i in 0..count {
+            let j = (i + 1) % outline.points.len();
+            flatten_curve(
+                [
+                    world(outline.points[i]),
+                    world(outline.handles[i][1]),
+                    world(outline.handles[j][0]),
+                    world(outline.points[j]),
+                ],
+                0,
+                &mut result,
+            );
+        }
+        result
+    };
+    shape
+        .outlines()
+        .into_iter()
+        .map(|o| {
+            let closed = o.closed;
+            (line(o), closed)
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1415,7 +1434,7 @@ fn validate(document: &Document) -> Result<(), String> {
                 .iter()
                 .flatten()
                 .flatten()
-                .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
+                .any(|v| !v.is_finite() || !boolean::handle_range(shape).contains(v))
         {
             return Err("Invalid curve handles".into());
         }
@@ -1476,6 +1495,7 @@ fn validate(document: &Document) -> Result<(), String> {
             return Err("Invalid shape data".into());
         }
         editor_tools::validate(shape)?;
+        boolean::validate(shape, &by_id)?;
     }
     component_properties::validate_properties(document)?;
     paint::validate_sources(&document.shapes)?;
@@ -2600,6 +2620,8 @@ impl Editor {
             points: vec![],
             handles: vec![],
             closed: false,
+            subpaths: vec![],
+            boolean: String::new(),
             stroke_width: default_stroke(),
             typography: if kind == "text" {
                 Some(Typography::default())
@@ -2661,6 +2683,9 @@ impl Editor {
                 return Err("Unlock the path or its parent before splitting".into());
             }
             node = self.document.shapes.iter().find(|p| p.id == s.parent_id);
+        }
+        if original.kind == "group" || !original.subpaths.is_empty() {
+            return Err("Paths with more than one outline can't be split".into());
         }
         let mut parts = path_split::split(original, index)?;
         if parts.len() > 1 && self.next_id == u32::MAX {
@@ -3836,7 +3861,7 @@ impl Editor {
                 if s.page_id != self.document.active_page
                     || s.hidden
                     || s.locked
-                    || s.kind == "group"
+                    || (s.kind == "group" && s.boolean.is_empty())
                 {
                     return false;
                 }
@@ -3861,6 +3886,10 @@ impl Editor {
                     if ancestor.clip_content && !in_rounded_rect(ancestor, x, y) {
                         return false;
                     }
+                    // Shapes inside a Boolean layer show only where its result does.
+                    if !ancestor.boolean.is_empty() && !boolean::covers(ancestor, x, y) {
+                        return false;
+                    }
                 }
                 let (x, y) = s.unrotate_point(x, y);
                 if stroke_alignment::hit(s, x, y) {
@@ -3878,29 +3907,26 @@ impl Editor {
                     {
                         return false;
                     }
-                    let points = path_polyline(s);
                     let mut inside = false;
-                    let count = if s.closed {
-                        points.len()
-                    } else {
-                        points.len() - 1
-                    };
-                    for i in 0..count {
-                        let a = points[i];
-                        let b = points[(i + 1) % points.len()];
-                        let dx = b[0] - a[0];
-                        let dy = b[1] - a[1];
-                        let t = (((x - a[0]) * dx + (y - a[1]) * dy)
-                            / (dx * dx + dy * dy).max(0.000001))
-                        .clamp(0.0, 1.0);
-                        if (x - a[0] - t * dx).hypot(y - a[1] - t * dy) <= margin {
-                            return true;
-                        }
-                        if s.closed
-                            && ((a[1] > y) != (b[1] > y))
-                            && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
-                        {
-                            inside = !inside;
+                    for (points, closed) in path_polylines(s) {
+                        let count = points.len() - usize::from(!closed);
+                        for i in 0..count {
+                            let a = points[i];
+                            let b = points[(i + 1) % points.len()];
+                            let dx = b[0] - a[0];
+                            let dy = b[1] - a[1];
+                            let t = (((x - a[0]) * dx + (y - a[1]) * dy)
+                                / (dx * dx + dy * dy).max(0.000001))
+                            .clamp(0.0, 1.0);
+                            if (x - a[0] - t * dx).hypot(y - a[1] - t * dy) <= margin {
+                                return true;
+                            }
+                            if closed
+                                && ((a[1] > y) != (b[1] > y))
+                                && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
+                            {
+                                inside = !inside;
+                            }
                         }
                     }
                     return inside;

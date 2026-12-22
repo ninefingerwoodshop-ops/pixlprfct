@@ -33,3 +33,5 @@
 .sizing-axis-top[hidden]{display:none}
 #dimensions-section .dimension-field>.inspector-select-trigger{font-size:10px;gap:0;padding:0;min-height:24px}
 #dimensions-section .dimensions-with-lock{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 20px;gap:4px}
+.boolean-actions{display:flex;align-items:center}.boolean-actions[hidden]{display:none}.boolean-actions .inspector-icon+.inspector-icon{width:14px;min-width:14px;padding-inline:0}
+#multi-properties>.property-section:has(>.boolean-actions){position:relative}#multi-properties .boolean-actions{position:absolute;top:8px;right:8px}#multi-properties .boolean-actions[hidden]{display:none}

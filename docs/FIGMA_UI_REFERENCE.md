@@ -1616,3 +1616,21 @@ needs a second Figma account.
 These two surfaces override the app-wide dialog and control rules, whose 28 px
 controls, 6 px and 12 px radii, 14 px titles and 16 px dialog padding differ from
 Figma here. The other dialogs still use those app-wide values.
+
+## Boolean operations and Flatten (live Figma, checked 2026-12-22)
+
+- The selection header has a Boolean button with an arrow menu: Union (Option Shift U),
+  Subtract (Option Shift S), Intersect (Option Shift I), Exclude (Option Shift E) and
+  Flatten (Option Shift F). It also works with one layer selected.
+- The new layer is named after the operation and keeps its original layers inside.
+  Its bounds are the bounds of the result.
+- Union, Intersect and Exclude take the top layer's fill. Subtract takes the bottom
+  layer's fill. Strokes are dropped. An unfilled line contributes its stroke color and
+  its thickness.
+- Choosing another operation on an existing Boolean layer switches and renames it,
+  and keeps its paint.
+- Flatten replaces the selection with one vector and keeps the layer's name.
+- The right-click menu showed Flatten, but not the four Boolean operations.
+
+PixlPrfct follows this, with these differences: text is refused, the four operations
+also appear in the right-click menu, and a compound vector cannot be split at an anchor.
