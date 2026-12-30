@@ -8,7 +8,6 @@ import {svgDocument,exportBounds} from '../web/export.js';
 import {drawScene} from '../web/appearance.js';
 import {compileCssScene} from '../web/css-renderer.js';
 import {moveGradientHandle} from '../web/gradient-edit.js';
-import {transformRectangle} from '../web/rectangle-actions.js';
 await init({module_or_path:await readFile(new URL('../web/pkg/pixlprfct_core_bg.wasm',import.meta.url))});
 const get=(e,id)=>JSON.parse(e.snapshot()).shapes.find(s=>s.id===id);
 const save=(e,s)=>{e.update(JSON.stringify(s));return get(e,s.id);};
@@ -36,7 +35,7 @@ test('editing a lower gradient or legacy color does not replace neighboring pain
  const edit=paintEdit(s,'fill',1),moved=moveGradientHandle(edit,{part:'end'},{x:s.x+80,y:s.y+20},false,'gradient').shape,next=commitPaintEdit(moved);
  assert.deepEqual(next.appearance.fills[0],s.appearance.fills[0]);assert.notDeepEqual(next.appearance.fills[1].gradient,s.appearance.fills[1].gradient);assert.deepEqual(next.appearance.strokes,s.appearance.strokes);
  const legacy=reconcilePaints({...s,fill:'#abcdef'},s);assert.equal(legacy.appearance.fills[0].color,'#abcdef');assert.equal(legacy.appearance.fills[1].color,s.appearance.fills[1].color);
- const flipped=transformRectangle(s,'horizontal');assert.deepEqual(flipped.appearance.fills[1].gradient.start,[1,.5]);assert.deepEqual(flipped.appearance.strokes[0].gradient.start,[1,.5]);
+ e.update(JSON.stringify(s));e.flip_many(JSON.stringify([s.id]),'horizontal');const flipped=get(e,s.id);assert.deepEqual(flipped.appearance.fills[1].gradient.start,[1,.5]);assert.deepEqual(flipped.appearance.strokes[0].gradient.start,[1,.5]);
  }finally{e.free();}
 });
 

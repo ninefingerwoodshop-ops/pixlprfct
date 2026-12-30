@@ -1,3 +1,4 @@
+import {flipScale} from './flip.js';
 import {fontCss, textStyle, letterSpacing, textTransform} from './typography.js';
 
 // Keep layout previews out of document history. A completed editing session is
@@ -101,7 +102,7 @@ export function mountTextEditor(canvas,{input,finish,zoom}) {
       if(host.hidden)return;
       const t=textStyle(shape),step=t.font_size*t.line_height;
       const offset=Math.max(0,shape.height-layout.height)*(t.vertical_align==='center'?.5:t.vertical_align==='bottom'?1:0);
-      Object.assign(host.style,{transform:`translate(${pan.x+shape.x*zoom}px,${pan.y+shape.y*zoom}px) scale(${zoom}) rotate(${-(shape.rotation??0)}deg)`});
+      Object.assign(host.style,{transform:`translate(${pan.x+shape.x*zoom}px,${pan.y+shape.y*zoom}px) scale(${zoom}) rotate(${-(shape.rotation??0)}deg)${shape.flip?` translate(${flipScale(shape)[0]<0?shape.width:0}px,${flipScale(shape)[1]<0?shape.height:0}px) scale(${flipScale(shape).join(',')})`:''}`});
       // The real scene paints the glyphs, preserving gradients, strokes,
       // opacity, effects and clipping. This surface supplies caret/selection.
       Object.assign(field.style,{font:fontCss(t),letterSpacing:letterSpacing(t)+'px',textTransform:textTransform(t),lineHeight:String(t.line_height),textAlign:t.align,

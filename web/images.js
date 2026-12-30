@@ -1,3 +1,4 @@
+import {flipSvg} from './flip.js';
 export function imageLayout(shape) {
   const i=shape.image,ratio=shape.width/shape.height,sourceRatio=i.width/i.height;
   if(i.mode==='fit') {
@@ -12,7 +13,7 @@ export function imageLayout(shape) {
 export function imageSvg(shape) {
   const p=imageLayout(shape),i=shape.image;
   // A nested SVG viewport applies the same source crop as canvas drawImage.
-  return `<svg x="${p.dx}" y="${p.dy}" width="${p.dw}" height="${p.dh}" viewBox="${p.sx} ${p.sy} ${p.sw} ${p.sh}" preserveAspectRatio="none" overflow="hidden"><image width="${i.width}" height="${i.height}" href="${i.data_url}"/></svg>`;
+  return flipSvg(shape,`<svg x="${p.dx}" y="${p.dy}" width="${p.dw}" height="${p.dh}" viewBox="${p.sx} ${p.sy} ${p.sw} ${p.sh}" preserveAspectRatio="none" overflow="hidden"><image width="${i.width}" height="${i.height}" href="${i.data_url}"/></svg>`);
 }
 export async function readImage(file) {
   if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Choose a PNG, JPEG, or WebP image.');

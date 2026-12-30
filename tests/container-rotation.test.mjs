@@ -30,7 +30,7 @@ test('auto-layout frame rotation retains flow and local sizing on resize',()=>{
 });
 
 test('inspector quarter turns preserve the visual center and dimensions for every layer kind',async()=>{
- const {rotateQuarterTurn}=await import('../web/rotation.js');
+ const {rotateToAngle}=await import('../web/rotation.js'),rotateQuarterTurn=s=>rotateToAngle(s,(s.rotation??0)-90);
  for(const kind of ['rectangle','frame','group','text','image','ellipse','pen']){
   const original={kind,x:70,y:90,width:140,height:60,rotation:33,layout_item:{fill_width:true,fill_height:true}};
   let shape=original;const center=worldPoint(original,{x:140,y:120});
@@ -44,7 +44,7 @@ test('inspector quarter turns preserve the visual center and dimensions for ever
 });
 
 test('inspector frame rotation retains child geometry through undo and save',async()=>{
- const {rotateQuarterTurn}=await import('../web/rotation.js');const e=new Editor();
+ const {rotateToAngle}=await import('../web/rotation.js'),rotateQuarterTurn=s=>rotateToAngle(s,(s.rotation??0)-90);const e=new Editor();
  const frame=e.add('frame',50,70),child=e.add('rectangle',80,100);e.reparent_many(JSON.stringify([child]),frame);
  const before=e.snapshot(),s=get(e,frame),center=worldPoint(s,{x:s.x+s.width/2,y:s.y+s.height/2});
  e.update(JSON.stringify(rotateQuarterTurn(s)));const next=get(e,frame),after=e.snapshot();

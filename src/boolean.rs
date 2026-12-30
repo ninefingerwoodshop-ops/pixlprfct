@@ -240,13 +240,10 @@ fn close_all(path: &BezPath) -> BezPath {
     result
 }
 
-/// The painted area of one shape, including its stroke, before its rotation.
-fn painted(s: &Shape) -> Result<BezPath, String> {
+/// The area a shape's stroke covers, before its rotation.
+fn stroke_area(s: &Shape) -> Result<BezPath, String> {
     let path = geometry(s);
     let filled = close_all(&path);
-    if !strokes(s) {
-        return Ok(filled);
-    }
     let Some(a) = &s.appearance else {
         let line = kurbo::stroke(
             path,
@@ -254,16 +251,9 @@ fn painted(s: &Shape) -> Result<BezPath, String> {
             &StrokeOpts::default(),
             TOLERANCE,
         );
-        return if fills(s) {
-            combine(&filled, &line, BinaryOp::Union)
-        } else {
-            simplify(&line)
-        };
+        return simplify(&line);
     };
     if let Some([top, right, bottom, left]) = s.border_widths {
-        if fills(s) {
-            return Ok(filled);
-        }
         let inner = Rect::new(
             s.x + left,
             s.y + top,
@@ -277,9 +267,6 @@ fn painted(s: &Shape) -> Result<BezPath, String> {
     } else {
         a.stroke_alignment.as_str()
     };
-    if alignment == "inside" && fills(s) && a.stroke_dash.is_empty() {
-        return Ok(filled);
-    }
     let width = s.stroke_width * if alignment == "center" { 1.0 } else { 2.0 };
     let mut style = Stroke::new(width)
         .with_caps(match a.stroke_cap.as_str() {
@@ -296,17 +283,93 @@ fn painted(s: &Shape) -> Result<BezPath, String> {
     if a.stroke_dash.iter().sum::<f64>() > 0.0 {
         style = style.with_dashes(a.stroke_dash_offset, a.stroke_dash.clone());
     }
+    let tips = stroke_tips::tips(s);
+    for tip in &tips {
+        if tip.end {
+            style.end_cap = Cap::Butt;
+        } else {
+            style.start_cap = Cap::Butt;
+        }
+    }
     let line = kurbo::stroke(path, &style, &StrokeOpts::default(), TOLERANCE);
-    let line = match alignment {
+    let mut line = match alignment {
         "inside" => combine(&line, &filled, BinaryOp::Intersection)?,
         "outside" => combine(&line, &filled, BinaryOp::Difference)?,
-        _ => line,
+        _ => simplify(&line)?,
     };
-    if fills(s) {
-        combine(&filled, &line, BinaryOp::Union)
-    } else {
-        simplify(&line)
+    // Cut every pointed end free of the line before adding any end mark.
+    let w = s.stroke_width;
+    let outline = |tip: &stroke_tips::Tip, points: &[[f64; 2]], closed: bool| {
+        let ([ox, oy], [ux, uy]) = (tip.origin, tip.direction);
+        let mut path = BezPath::new();
+        for (i, [x, y]) in points.iter().enumerate() {
+            let at = Point::new(ox + x * ux - y * uy, oy + x * uy + y * ux);
+            if i == 0 {
+                path.move_to(at);
+            } else {
+                path.line_to(at);
+            }
+        }
+        if closed {
+            path.close_path();
+        }
+        path
+    };
+    for tip in &tips {
+        if ["triangle", "diamond"].contains(&tip.kind.as_str()) {
+            let square = outline(tip, &[[-w, -w], [w, -w], [w, w], [-w, w]], true);
+            line = combine(&line, &square, BinaryOp::Difference)?;
+        }
     }
+    for tip in &tips {
+        let mark = if tip.kind == "circle" {
+            kurbo::Circle::new((tip.origin[0], tip.origin[1]), 2.0 * w).to_path(TOLERANCE)
+        } else if tip.closed {
+            outline(tip, &tip.points, true)
+        } else {
+            let mut solid = style.clone();
+            solid.dash_pattern.clear();
+            solid.start_cap = Cap::Round;
+            solid.end_cap = Cap::Round;
+            if a.stroke_cap == "butt" || a.stroke_cap == "square" {
+                let cap = if a.stroke_cap == "butt" {
+                    Cap::Butt
+                } else {
+                    Cap::Square
+                };
+                solid.start_cap = cap;
+                solid.end_cap = cap;
+            }
+            kurbo::stroke(
+                outline(tip, &tip.points, false),
+                &solid,
+                &StrokeOpts::default(),
+                TOLERANCE,
+            )
+        };
+        line = combine(&line, &mark, BinaryOp::Union)?;
+    }
+    Ok(line)
+}
+
+/// The painted area of one shape, including its stroke, before its rotation.
+fn painted(s: &Shape) -> Result<BezPath, String> {
+    let filled = close_all(&geometry(s));
+    if !strokes(s) {
+        return Ok(filled);
+    }
+    if !fills(s) {
+        return stroke_area(s);
+    }
+    // These strokes never reach past the fill.
+    let covered = s.border_widths.is_some()
+        || s.appearance
+            .as_ref()
+            .is_some_and(|a| a.stroke_alignment == "inside" && (s.points.is_empty() || s.closed));
+    if covered {
+        return Ok(filled);
+    }
+    combine(&filled, &stroke_area(s)?, BinaryOp::Union)
 }
 
 /// A visible layer's area in its parent's coordinates.
@@ -804,6 +867,199 @@ impl Editor {
         self.next_id = self.next_id.max(id + 1);
         Ok(id)
     }
+
+    /// Turns strokes into filled vectors. A shape that also has a fill keeps
+    /// it, with the stroke as a new layer above. Returns the resulting IDs.
+    pub fn outline_strokes(&mut self, json: &str) -> Result<String, String> {
+        let roots = groups::roots(&self.document.shapes, &self.selection_ids(json)?);
+        groups::unlocked(&self.document.shapes, &roots)?;
+        let mut document = self.document.clone();
+        // Look inside groups, which have no stroke of their own.
+        let mut targets = vec![];
+        let mut pending: Vec<u32> = roots.into_iter().rev().collect();
+        while let Some(id) = pending.pop() {
+            let s = document.shapes.iter().find(|s| s.id == id).unwrap();
+            if s.kind == "group" && s.boolean.is_empty() {
+                let inside = document.shapes.iter().filter(|c| c.parent_id == id);
+                pending.extend(inside.map(|c| c.id));
+            } else if s.kind != "text"
+                && s.kind != "frame"
+                && s.control.is_none()
+                && strokes(s)
+                && !s
+                    .appearance
+                    .as_ref()
+                    .is_some_and(|a| a.stroke_opacity == 0.0)
+                && (s.stroke_width > 0.0 || s.border_widths.is_some())
+            {
+                targets.push(id);
+            }
+        }
+        if targets.is_empty() {
+            return Err("Select a shape or vector with a stroke".into());
+        }
+        let mut next = self.next_id;
+        let mut result = vec![];
+        for id in targets {
+            let index = document.shapes.iter().position(|s| s.id == id).unwrap();
+            let original = document.shapes[index].clone();
+            let split = fills(&original);
+            if !original.mask.is_empty() {
+                return Err("Remove the mask before outlining its stroke".into());
+            }
+            if document
+                .shapes
+                .iter()
+                .any(|p| p.id == original.parent_id && !p.boolean.is_empty())
+            {
+                return Err("Outline the whole Boolean layer, or flatten it first".into());
+            }
+            let Some((bounds, outlines)) = normalized(&stroke_area(&original)?) else {
+                continue; // Nothing of this stroke is visible.
+            };
+            let mut stroke = original.clone();
+            store(&mut stroke, outlines);
+            if stroke.points.len() > 4096 {
+                return Err("The outlined stroke would exceed 4096 anchors".into());
+            }
+            let mut paint = original.clone();
+            let mut a = paint.appearance.take().unwrap_or_else(|| {
+                serde_json::from_value(serde_json::json!({
+                    "opacity":1.0,"corner_radius":0.0,"fill_enabled":false,
+                    "stroke_enabled":true,"stroke_color":original.fill,
+                }))
+                .unwrap()
+            });
+            a.fill_enabled = false;
+            paint.appearance = Some(a.clone());
+            adopt_paint(&mut stroke, &paint);
+            let look = stroke.appearance.as_mut().unwrap();
+            let source = Rect::new(
+                original.x,
+                original.y,
+                original.x + original.width,
+                original.y + original.height,
+            );
+            for g in look.gradient.iter_mut().chain(
+                look.fills
+                    .iter_mut()
+                    .flatten()
+                    .filter_map(|p| p.gradient.as_mut()),
+            ) {
+                rebase_gradient(g, source, bounds);
+            }
+            look.opacity = a.opacity;
+            look.blend_mode = a.blend_mode;
+            if !split {
+                look.shadows = a.shadows;
+                look.layer_blur = a.layer_blur;
+                look.layer_blur_enabled = a.layer_blur_enabled;
+                look.layer_blur_present = a.layer_blur_present;
+                stroke.effect_style = original.effect_style;
+            }
+            stroke.kind = "pen".into();
+            stroke.boolean.clear();
+            stroke.image = None;
+            stroke.border_widths = None;
+            stroke.name = format!("{} (Stroke)", original.name);
+            // The new box starts elsewhere in the layer's rotated frame.
+            let (sin, cos) = original.rotation.to_radians().sin_cos();
+            let (dx, dy) = (bounds.x0 - original.x, bounds.y0 - original.y);
+            stroke.x = original.x + dx * cos + dy * sin;
+            stroke.y = original.y - dx * sin + dy * cos;
+            stroke.width = bounds.width();
+            stroke.height = bounds.height();
+            if stroke.subpaths.is_empty() {
+                contain_handles(&mut stroke);
+            }
+            stroke.layout_item.fill_width = false;
+            stroke.layout_item.fill_height = false;
+            if split {
+                if next == u32::MAX {
+                    return Err("Shape ID limit reached".into());
+                }
+                stroke.id = next;
+                next += 1;
+                stroke.component = None;
+                stroke.prototype = None;
+                stroke.additional_interactions.clear();
+                stroke.behaviors.clear();
+                stroke.flow_name.clear();
+                stroke.layout_class.clear();
+                stroke.custom_css.clear();
+                // Stay over the fill instead of taking a place in a flow.
+                stroke.layout_item.absolute = document
+                    .shapes
+                    .iter()
+                    .any(|p| p.id == original.parent_id && p.auto_layout.is_some());
+                let fill = &mut document.shapes[index];
+                fill.stroke_style = 0;
+                fill.border_widths = None;
+                fill.variable_bindings.retain(|key, _| {
+                    !key.starts_with("appearance.stroke")
+                        && key != "stroke_width"
+                        && key != "border_widths"
+                });
+                let a = fill.appearance.get_or_insert_with(|| {
+                    serde_json::from_value(serde_json::json!({
+                        "opacity":1.0,"corner_radius":0.0,"fill_enabled":true,
+                        "stroke_enabled":false,"stroke_color":original.fill,
+                    }))
+                    .unwrap()
+                });
+                a.strokes = a.strokes.as_ref().map(|_| vec![]);
+                a.stroke_gradient = None;
+                a.stroke_enabled = false;
+                a.stroke_hidden = false;
+                components::record_overrides(&original, fill)?;
+                result.extend([id, stroke.id]);
+                document.shapes.insert(index + 1, stroke);
+            } else {
+                components::record_overrides(&original, &mut stroke)?;
+                document.shapes[index] = stroke;
+                result.push(id);
+                // A Boolean layer's sources are gone once it is an outline.
+                let mut removed = std::collections::HashSet::from([id]);
+                for s in &document.shapes {
+                    if removed.contains(&s.parent_id) {
+                        removed.insert(s.id);
+                    }
+                }
+                document
+                    .shapes
+                    .retain(|s| s.id == id || !removed.contains(&s.id));
+            }
+        }
+        if result.is_empty() {
+            return Err("There is no visible stroke to outline".into());
+        }
+        self.commit(document)?;
+        self.next_id = self.next_id.max(next);
+        Ok(serde_json::to_string(&result).unwrap())
+    }
+}
+
+/// Keeps a gradient where it was when the box it is measured in changes.
+fn rebase_gradient(g: &mut Gradient, from: Rect, to: Rect) {
+    let scale = [from.width() / to.width(), from.height() / to.height()];
+    let offset = [
+        (from.x0 - to.x0) / to.width(),
+        (from.y0 - to.y0) / to.height(),
+    ];
+    let radius = |g: &Gradient| (g.end[0] - g.start[0]).hypot(g.end[1] - g.start[1]);
+    let before = radius(g);
+    for p in [&mut g.start, &mut g.end] {
+        for i in 0..2 {
+            p[i] = p[i] * scale[i] + offset[i];
+        }
+    }
+    if g.kind == "radial" || g.radial_transform.is_some() {
+        let ratio = before / radius(g).max(1e-9);
+        let m = g.radial_transform.get_or_insert([1.0, 0.0, 0.0, 1.0]);
+        for i in 0..4 {
+            m[i] *= scale[i % 2] * ratio;
+        }
+    }
 }
 
 /// Ordinary paths keep their handles inside their bounds.
@@ -985,6 +1241,78 @@ mod tests {
     }
     // Compares every operation with the rule applied to sampled points, over
     // many seeded arrangements including rotation, rounding and shared edges.
+    #[test]
+    fn outlining_a_stroke_keeps_the_fill_and_its_painted_area() {
+        for (alignment, area, bounds) in [
+            (
+                "inside",
+                100.0 * 60.0 - 80.0 * 40.0,
+                [0.0, 0.0, 100.0, 60.0],
+            ),
+            (
+                "outside",
+                120.0 * 80.0 - 6000.0,
+                [-10.0, -10.0, 120.0, 80.0],
+            ),
+        ] {
+            let (mut e, ids) =
+                editor(serde_json::json!([{"kind":"rectangle","x":0,"y":0,"w":100,"h":60}]));
+            let mut s = e.document.shapes[0].clone();
+            s.name = "Card".into();
+            s.stroke_width = 10.0;
+            s.appearance = serde_json::from_value(serde_json::json!({"opacity":0.5,"corner_radius":0,"fill_enabled":true,"stroke_enabled":true,
+                "stroke_color":"#ff0000","stroke_alignment":alignment,"stroke_join":"miter"}))
+            .unwrap();
+            e.update_many(&serde_json::to_string(&[s]).unwrap())
+                .unwrap();
+            let made: Vec<u32> = serde_json::from_str(&e.outline_strokes(&ids).unwrap()).unwrap();
+            assert_eq!(made.len(), 2);
+            let (fill, stroke) = (shape(&e, made[0]), shape(&e, made[1]));
+            assert!(!strokes(fill) && fills(fill) && !strokes(stroke));
+            assert_eq!(stroke.name, "Card (Stroke)");
+            assert_eq!(stroke.fill, "#ff0000");
+            assert_eq!(stroke.appearance.as_ref().unwrap().opacity, 0.5);
+            assert!((area_of(stroke) - area).abs() < 0.5, "{}", area_of(stroke));
+            for (a, b) in [stroke.x, stroke.y, stroke.width, stroke.height]
+                .iter()
+                .zip(bounds)
+            {
+                assert!((a - b).abs() < 0.01, "{alignment}");
+            }
+            e.undo().unwrap();
+            assert_eq!(e.document.shapes.len(), 1);
+            assert!(strokes(&e.document.shapes[0]));
+        }
+    }
+    #[test]
+    fn outlined_arrows_match_hit_testing_when_rotated() {
+        for kind in ["none", "line", "triangle", "circle", "diamond"] {
+            let mut e = Editor::new();
+            let id = e
+                .insert(&serde_json::json!({"id":0,"kind":"line","name":"Line","x":50,"y":80,"width":200,"height":100,"rotation":30,"fill":"#abcdef","text":"","hidden":false,"points":[[0,0],[1,1]],"stroke_width":10,
+                    "appearance":{"opacity":1,"corner_radius":0,"fill_enabled":false,"stroke_enabled":true,"stroke_color":"#abcdef","stroke_cap":"round","stroke_end":kind}}).to_string())
+                .unwrap();
+            let before = e.document.clone();
+            e.outline_strokes(&format!("[{id}]")).unwrap();
+            let s = shape(&e, id);
+            assert_eq!((s.kind.as_str(), s.name.as_str()), ("pen", "Line (Stroke)"));
+            let old = before.shapes.iter().find(|s| s.id == id).unwrap();
+            let (mut checked, mut wrong) = (0, 0);
+            for x in (-60..400).step_by(3) {
+                for y in (-60..400).step_by(3) {
+                    let (x, y) = (f64::from(x), f64::from(y));
+                    let was = shape_contains(old, x, y);
+                    let (lx, ly) = s.unrotate_point(x, y);
+                    checked += usize::from(was);
+                    wrong += usize::from(was != covers(s, lx, ly));
+                }
+            }
+            assert!(
+                checked > 100 && wrong * 25 < checked,
+                "{kind}: {wrong}/{checked}"
+            );
+        }
+    }
     #[test]
     fn random_arrangements_agree_with_point_sampling() {
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
