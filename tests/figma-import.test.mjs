@@ -148,3 +148,11 @@ test('unsupported slot shapes degrade to ordinary layers with a warning instead 
  // The detached instance copy carries no slot binding.
  assert.ok(d.shapes.filter(s=>s.slot).every(s=>d.component_properties.some(q=>q.targets.includes(s.id))));
 });
+
+test('mixed weight, italics and decoration import as ranges; other mixed styles are reported',async()=>{
+ const font=style=>({family:'Inter',style}),data={characters:'one two six',characterStyleIDs:[0,0,0,0,7,7,7],styleOverrideTable:[{styleID:7,fontName:font('Bold Italic'),textDecoration:'UNDERLINE'}]};
+ const text=async more=>{const {body,report}=await convertFigma(parsed([node('text','TEXT','page',{textData:data,fontName:font('Regular'),fontSize:20,...more})]));return {shape:JSON.parse(typeof body==='string'?body:JSON.stringify(body)).shapes.find(s=>s.kind==='text'),report};};
+ const {shape,report}=await text({});assert.deepEqual(shape.text_ranges,[{start:4,end:7,font_weight:700,italic:true,decoration:'underline'}]);assert.ok(!report.warnings.some(w=>/mixed text/i.test(JSON.stringify(w))));
+ const sized=await text({textData:{...data,styleOverrideTable:[{styleID:7,fontSize:40}]}});assert.equal(sized.shape.text_ranges,undefined);assert.ok(sized.report.warnings.some(w=>/mixed text/i.test(JSON.stringify(w))));
+ assert.equal((await text({textDecoration:'STRIKETHROUGH',fontName:font('Italic')})).shape.typography.decoration,'strikethrough');
+});

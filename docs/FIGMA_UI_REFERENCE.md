@@ -1671,3 +1671,19 @@ the Rotation field does not change to 180°; after Outline stroke the fill layer
 rectangle or ellipse instead of becoming a vector; flipping a main component also flips its
 instances; and instances with contents, form controls, and grid or wrapping layouts cannot
 be flipped. A `.fig` import still ignores a flip stored in the file.
+
+## Styling part of a text layer (live Figma, checked 2026-12-30)
+
+- With words selected in a text layer, Command B and Command U restyle only those words,
+  and the Typography section shows the selection's values ("Bold").
+- With the whole layer selected, a value that differs reads "Mixed". Command B then makes
+  the whole layer bold and replaces the partial weights; underlines stay.
+- Type settings holds Alignment (with Justify), Decoration (none, underline, strikethrough),
+  Case, Vertical trim, List style, Paragraph spacing, Truncate text and Wrap style.
+- The link button in the Text header opens a small "Type or paste URL" field above the
+  text. The linked text is underlined.
+- Command Shift 8 turned the whole layer into a bulleted list, indenting it by 18px at 12px.
+
+PixlPrfct differs in two ways: Italic has its own Style row in Type settings, where Figma
+lists italics as font styles; and an instance's words cannot be restyled, following the
+existing rule that instance appearance is edited in the main component.

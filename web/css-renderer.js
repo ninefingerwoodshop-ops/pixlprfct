@@ -17,7 +17,8 @@ import {maskRuns,maskBox,maskOver,silhouette} from './masks.js';
 import {compositeGeometry} from './shadows.js';
 import {visualBounds,rotatedContains,worldShape,ancestorsOf,sceneToWorld} from './rotation.js';
 import {appearance,radii} from './appearance.js';
-import {textStyle,letterSpacing,textTransform} from './typography.js';
+import {textStyle,letterSpacing,textTransform,spanCss} from './typography.js';
+import {isRich,rangeStyle,characterSegments} from './text-ranges.js';
 import {paintBindingPath} from './paints.js';
 import {svgDocument} from './export.js';
 
@@ -115,7 +116,10 @@ export function compileCssScene(shapes,{variables={collections:[],values:[]},pag
    const bindPaint=layer=>{const stack=String(layer.id).match(/-(fill|stroke)-(\d+)$/),id=stack?Number(stack[2]):1;return {...layer,fill:bound(paintBindingPath(s,'fill',id),layer.fill),appearance:{...layer.appearance,stroke_color:bound(paintBindingPath(s,'stroke',id),layer.appearance.stroke_color)}};};
    content=`<span class="px-paint" aria-hidden="true">${svgDocument([paint],container?s:rotated,1,null,textLayout,bindPaint)}</span>`;warnings.add('Vector paths, images and gradient paint remain inline SVG inside CSS layout.');}
   else {
-   if(s.kind==='text'){const t=textStyle(s);style.color=a.fill_enabled?`rgb(from ${bound('fill',color(s.fill))} r g b / ${a.fill_opacity??1})`:'transparent';style['font-family']=quoted(t.font_family)+', sans-serif';style['font-size']=bound('typography.font_size',t.font_size,'px');style['font-weight']=t.font_weight;style['line-height']=t.line_height;style['letter-spacing']=letterSpacing(t)+'px';style['text-transform']=textTransform(t);style['text-align']=t.align;style['white-space']=t.wrap?'pre-wrap':'pre';style['overflow-wrap']='anywhere';if(t.sizing==='width'&&!item.fill_width)style.width='max-content';if(t.sizing!=='fixed'&&!item.fill_height)style.height='auto';if(t.vertical_align&&t.vertical_align!=='top'){style.display='flex';style['flex-direction']='column';style['justify-content']=t.vertical_align==='center'?'center':'flex-end';}content=escapeHtml(s.text);}
+   if(s.kind==='text'){const t=textStyle(s);style.color=a.fill_enabled?`rgb(from ${bound('fill',color(s.fill))} r g b / ${a.fill_opacity??1})`:'transparent';style['font-family']=quoted(t.font_family)+', sans-serif';style['font-size']=bound('typography.font_size',t.font_size,'px');style['font-weight']=t.font_weight;style['line-height']=t.line_height;style['letter-spacing']=letterSpacing(t)+'px';style['text-transform']=textTransform(t);style['text-align']=t.align;style['white-space']=t.wrap?'pre-wrap':'pre';style['overflow-wrap']='anywhere';if(t.sizing==='width'&&!item.fill_width)style.width='max-content';if(t.sizing!=='fixed'&&!item.fill_height)style.height='auto';if(t.vertical_align&&t.vertical_align!=='top'){style.display='flex';style['flex-direction']='column';style['justify-content']=t.vertical_align==='center'?'center':'flex-end';}if(t.italic)style['font-style']='italic';
+    // One wrapper keeps the spans on shared lines when the layer is a flex box.
+    if(isRich(s,t))content=`<span>${characterSegments(s.text,s.text_ranges).map(({start,end,range},i)=>{rules.push(`.px-node-${s.id} .px-text-${i}{${spanCss(rangeStyle(t,range))}}`);return `<span class="px-text-${i}">${escapeHtml(s.text.slice(start,end))}</span>`;}).join('')}</span>`;
+    else content=escapeHtml(s.text);}
    else if(s.kind!=='group'&&a.fill_enabled)style.background=`rgb(from ${bound('fill',color(s.fill))} r g b / ${a.fill_opacity??1})`;
    if(s.kind!=='group'&&a.stroke_enabled){const width=number(s.stroke_width??2);rules.push(`.px-node-${s.id}::after{content:"";position:absolute;pointer-events:none;border:${bound('stroke_width',width,'px')} solid ${strokeColor};border-radius:inherit;inset:${a.stroke_alignment==='inside'?0:a.stroke_alignment==='outside'?-width:-width/2}px;box-sizing:border-box;}`);}
   }

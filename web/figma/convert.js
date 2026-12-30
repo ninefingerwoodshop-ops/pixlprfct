@@ -1,3 +1,4 @@
+import {normalizeRanges} from '../text-ranges.js';
 import {reference,definitionName,registerReference,importVariables,importVariantSets,importSlotProperties} from './library-data.js';
 const encoder=new TextEncoder();
 const number=(value,fallback=0)=>Number.isFinite(value)?value:fallback;
@@ -110,11 +111,30 @@ export async function convertFigma(parsed,fileName='Figma design.fig',{prepareIm
    else warn(`The ${effect.type??'unknown'} effect is not supported.`,n);
   }return a;
  };
+ const DECORATIONS={UNDERLINE:'underline',STRIKETHROUGH:'strikethrough'};
  function typography(n){
    const fontSize=clamp(n.fontSize,1,512,16),fontStyle=lower(n.fontName?.style),weights=[['thin',100],['extra-light',200],['light',300],['medium',500],['semi',600],['extra-bold',800],['black',900],['heavy',900],['bold',700]],weight=weights.find(([label])=>fontStyle.includes(label))?.[1]??400;
    const line=n.lineHeight,lineHeight=line?.units==='PIXELS'?line.value/fontSize:line?.units==='PERCENT'?line.value/100:line?.units==='RAW'?line.value:1.2;
    let family=n.fontName?.family??'Inter';if(!/^[a-z0-9 -]{1,100}$/i.test(family)){family='Inter';warn('A font name unsupported by the editor was replaced with Inter.',n);}
-   return {letter_spacing:clamp(n.letterSpacing?.value,-1000,1000,0),letter_spacing_unit:(n.letterSpacing?.unit??n.letterSpacing?.units)==='PERCENT'?'%':'px',text_case:({UPPER:'upper',LOWER:'lower',TITLE:'title'})[n.textCase]??'',font_size:fontSize,font_family:family,font_weight:weight,align:['CENTER','RIGHT'].includes(n.textAlignHorizontal)?lower(n.textAlignHorizontal):'left',vertical_align:n.textAlignVertical==='CENTER'?'center':n.textAlignVertical==='BOTTOM'?'bottom':'top',line_height:clamp(lineHeight,.5,4,1.2),sizing:n.textAutoResize==='WIDTH_AND_HEIGHT'?'width':n.textAutoResize==='HEIGHT'?'height':'fixed',wrap:n.textAutoResize!=='WIDTH_AND_HEIGHT'};
+   return {letter_spacing:clamp(n.letterSpacing?.value,-1000,1000,0),letter_spacing_unit:(n.letterSpacing?.unit??n.letterSpacing?.units)==='PERCENT'?'%':'px',...(fontStyle.includes('italic')||fontStyle.includes('oblique')?{italic:true}:{}),...(DECORATIONS[n.textDecoration]?{decoration:DECORATIONS[n.textDecoration]}:{}),text_case:({UPPER:'upper',LOWER:'lower',TITLE:'title'})[n.textCase]??'',font_size:fontSize,font_family:family,font_weight:weight,align:['CENTER','RIGHT'].includes(n.textAlignHorizontal)?lower(n.textAlignHorizontal):'left',vertical_align:n.textAlignVertical==='CENTER'?'center':n.textAlignVertical==='BOTTOM'?'bottom':'top',line_height:clamp(lineHeight,.5,4,1.2),sizing:n.textAutoResize==='WIDTH_AND_HEIGHT'?'width':n.textAutoResize==='HEIGHT'?'height':'fixed',wrap:n.textAutoResize!=='WIDTH_AND_HEIGHT'};
+ }
+ // Each character names an entry in the override table; 0 is the base style.
+ function textRanges(n,s){
+  const table=n.textData?.styleOverrideTable??[],ids=n.textData?.characterStyleIDs??[];if(!table.length)return [];
+  const lost=()=>warn('Some mixed text styles use the layer’s base text style. Only weight, italic, underline and strikethrough are kept.',n);
+  if(!ids.length||ids.length>s.text.length){lost();return [];}
+  const styles=new Map();let partial=false;
+  for(const entry of table){
+   const own={};
+   if(entry.fontName){const t=typography({...n,fontName:entry.fontName});own.font_weight=t.font_weight;own.italic=!!t.italic;if(t.font_family!==s.typography.font_family)partial=true;}
+   if(entry.textDecoration)own.decoration=DECORATIONS[entry.textDecoration]||'none';
+   if(Object.keys(entry).some(key=>!['styleID','fontName','textDecoration'].includes(key)))partial=true;
+   styles.set(entry.styleID,own);
+  }
+  if(partial)lost();
+  const base={font_weight:s.typography.font_weight,italic:!!s.typography.italic,decoration:s.typography.decoration||'none'},ranges=[];
+  for(const [i,id] of ids.entries()){const own=styles.get(id);if(own)ranges.push({start:i,end:i+1,...Object.fromEntries(Object.entries(own).filter(([key,value])=>value!==base[key]))});}
+  return normalizeRanges(ranges,s.text.length);
  }
  const uniqueName=(list,value)=>{const base=definitionName(value);let result=base,i=2;while(list.some(s=>s.name.toLowerCase()===result.toLowerCase()))result=base+' '+i++;return result;};
  doc.color_styles=[];doc.effect_styles=[];doc.text_styles=[];
@@ -159,7 +179,7 @@ export async function convertFigma(parsed,fileName='Figma design.fig',{prepareIm
    s.text=String(n.textData?.characters??'');if(encoder.encode(s.text).length>10_000)throw new Error(`“${s.name}” exceeds the editor’s 10 KB text-layer limit.`);
    s.typography=typography(n);
    if(n.textAlignHorizontal==='JUSTIFIED')warn('Justified text was imported with left alignment.',n);
-   if(n.textData?.styleOverrideTable?.length||lower(n.fontName?.style).includes('italic'))warn('Mixed text styles and italics use the layer’s base text style.',n);
+   const mixed=textRanges(n,s);if(mixed.length)s.text_ranges=mixed;
   }
   if(['HORIZONTAL','VERTICAL'].includes(n.stackMode)&&kind==='frame'){
    const horizontal=n.stackMode==='HORIZONTAL',alignment={MIN:'start',CENTER:'center',MAX:'end',BASELINE:'start',SPACE_BETWEEN:'between',SPACE_EVENLY:'evenly'};

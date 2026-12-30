@@ -29,6 +29,8 @@ fn apply(shape: &mut Shape, style: &Typography) {
     t.letter_spacing = style.letter_spacing;
     t.letter_spacing_unit = style.letter_spacing_unit.clone();
     t.text_case = style.text_case.clone();
+    t.italic = style.italic;
+    t.decoration = style.decoration.clone();
     for field in ["font_family", "font_size", "font_weight", "line_height"] {
         shape
             .variable_bindings
@@ -40,6 +42,7 @@ pub fn validate_typography(style: &Typography) -> Result<(), String> {
         || !(-1000.0..=1000.0).contains(&style.letter_spacing)
         || !["", "px", "%"].contains(&style.letter_spacing_unit.as_str())
         || !["", "original", "upper", "lower", "title"].contains(&style.text_case.as_str())
+        || !["", "underline", "strikethrough"].contains(&style.decoration.as_str())
         || !style.font_size.is_finite()
         || !["fixed", "width", "height"].contains(&style.sizing.as_str())
         || !(1.0..=512.0).contains(&style.font_size)
@@ -171,6 +174,7 @@ impl Editor {
             let old = shape.clone();
             shape.text_style = style_id;
             if let Some(t) = &style {
+                shape.text_ranges.clear();
                 apply(shape, t);
             }
             components::record_overrides(&old, shape)?;

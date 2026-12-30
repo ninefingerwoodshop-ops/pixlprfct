@@ -10,6 +10,7 @@ export function usedFonts(shapes){
  const add=t=>{if(t&&validFontFamily(t.font_family)&&!system.has(t.font_family))fonts.set(t.font_family+'|'+(t.font_weight??400),{font_family:t.font_family,font_weight:t.font_weight??400});};
  for(const s of shapes){
   add(s.typography);
+  for(const range of s.text_ranges??[])if(range.font_weight&&s.typography)add({...s.typography,font_weight:range.font_weight});
   for(const [state,style] of Object.entries(s.control?.states??{}))for(const [part,values] of Object.entries(style.parts??{})){
    add({...s.typography,...s.control?.states?.default?.parts?.[part],...values});
   }

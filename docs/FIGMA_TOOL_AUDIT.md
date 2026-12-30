@@ -32,8 +32,9 @@ partial tools a designer doing that work would reach for, most common first.
 4. ~~**Alt-drag to duplicate on the canvas.**~~ Built 2026-12-30 on the same branch; not yet merged.
 5. ~~**Flip and rotate 90°/180° for every layer type.**~~ Built 2026-12-30 on the same branch; not yet merged. Flip is refused for
    component instances with contents, form controls, and grid or wrapping layouts.
-6. **Rich text:** mixed styles in one text layer, underline, strikethrough,
-   bulleted and numbered lists, links, justified alignment.
+6. **Rich text.** Started 2026-12-30 on `feat/rich-text`; not yet merged. Built: weight,
+   italic, underline and strikethrough on part of a text layer. Still missing: mixed
+   size, font and color, lists, links, justified alignment.
 7. **Find and replace** for text, plus Find next and previous.
 8. **Selection colors** in the Design panel.
 9. **Per-layer export settings:** several sizes and formats saved on a layer.
@@ -186,10 +187,10 @@ partial tools a designer doing that work would reach for, most common first.
 | Figma tool | Status | PixlPrfct notes |
 | --- | --- | --- |
 | Font family, weight, size, line height, letter spacing | Has | Google Fonts |
-| Mixed styles in one text layer | Missing | One style per text layer |
+| Mixed styles in one text layer | Partial | Weight, italic, underline and strikethrough. Not size, font or color (branch `feat/rich-text`, 2026-12-30; not merged) |
 | Bold | Has | As font weight |
-| Italic | Not checked | |
-| Underline, Strikethrough | Missing | |
+| Italic | Has | ⌘I or Type settings. Slanted by the browser; true italic font files aren't loaded (branch `feat/rich-text`, 2026-12-30; not merged) |
+| Underline, Strikethrough | Has | ⌘U, ⌘⇧X or Type settings; not on text along a path (branch `feat/rich-text`, 2026-12-30; not merged) |
 | Create link | Missing | |
 | Bulleted and numbered lists, indentation | Missing | |
 | Align left / center / right, top / middle / bottom | Has | |
