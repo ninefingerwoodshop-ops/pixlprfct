@@ -293,7 +293,7 @@ Tests load the real WASM (`web/pkg/pixlprfct_core.js`), so run `npm run build:ed
 
 ## Known limitations
 
-- Typography is per layer: no mixed runs, lists or links ([TEXT_EDITING.md](../TEXT_EDITING.md)).
+- Selected words can have their own font, size, weight, italic, decoration and solid color (`text_ranges`, [text-ranges.js](../../web/text-ranges.js)); line height, spacing and case are per layer. No lists or links ([TEXT_EDITING.md](../TEXT_EDITING.md)).
 - Polygon/star point counts are fixed; no Boolean operations; no compound-path holes.
 - Multi-selection resize is proportional only; K Scale has no alternate anchors.
 - Marquee uses bounding-box intersection.

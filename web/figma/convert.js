@@ -1,4 +1,5 @@
 import {normalizeRanges} from '../text-ranges.js';
+import {plainFill} from '../paints.js';
 import {reference,definitionName,registerReference,importVariables,importVariantSets,importSlotProperties} from './library-data.js';
 const encoder=new TextEncoder();
 const number=(value,fallback=0)=>Number.isFinite(value)?value:fallback;
@@ -121,18 +122,24 @@ export async function convertFigma(parsed,fileName='Figma design.fig',{prepareIm
  // Each character names an entry in the override table; 0 is the base style.
  function textRanges(n,s){
   const table=n.textData?.styleOverrideTable??[],ids=n.textData?.characterStyleIDs??[];if(!table.length)return [];
-  const lost=()=>warn('Some mixed text styles use the layer’s base text style. Only weight, italic, underline and strikethrough are kept.',n);
+  const lost=()=>warn('Some mixed text styles use the layer’s base text style. Only font, size, weight, italic, underline, strikethrough and one solid color are kept.',n);
   if(!ids.length||ids.length>s.text.length){lost();return [];}
   const styles=new Map();let partial=false;
   for(const entry of table){
    const own={};
-   if(entry.fontName){const t=typography({...n,fontName:entry.fontName});own.font_weight=t.font_weight;own.italic=!!t.italic;if(t.font_family!==s.typography.font_family)partial=true;}
+   if(entry.fontName){const t=typography({...n,fontName:entry.fontName});own.font_weight=t.font_weight;own.italic=!!t.italic;own.font_family=t.font_family;}
+   if(entry.fontSize!=null)own.font_size=clamp(entry.fontSize,1,512,s.typography.font_size);
    if(entry.textDecoration)own.decoration=DECORATIONS[entry.textDecoration]||'none';
-   if(Object.keys(entry).some(key=>!['styleID','fontName','textDecoration'].includes(key)))partial=true;
+   if(entry.fillPaints){
+    const shown=entry.fillPaints.filter(p=>p.visible!==false),p=shown[0],opacity=p=>unit(p?.opacity)*unit(p?.color?.a);
+    if(shown.length===1&&p.type==='SOLID')own.fill=color(p.color).toLowerCase();else partial=true;
+    if(p?.colorVar||opacity(p)!==opacity(n.fillPaints?.find(p=>p.visible!==false)))partial=true;
+   }
+   if(Object.keys(entry).some(key=>!['styleID','fontName','fontSize','fillPaints','textDecoration'].includes(key)&&JSON.stringify(entry[key])!==JSON.stringify(n[key])))partial=true;
    styles.set(entry.styleID,own);
   }
   if(partial)lost();
-  const base={font_weight:s.typography.font_weight,italic:!!s.typography.italic,decoration:s.typography.decoration||'none'},ranges=[];
+  const base={font_weight:s.typography.font_weight,italic:!!s.typography.italic,decoration:s.typography.decoration||'none',font_size:s.typography.font_size,font_family:s.typography.font_family,fill:plainFill(s)},ranges=[];
   for(const [i,id] of ids.entries()){const own=styles.get(id);if(own)ranges.push({start:i,end:i+1,...Object.fromEntries(Object.entries(own).filter(([key,value])=>value!==base[key]))});}
   return normalizeRanges(ranges,s.text.length);
  }

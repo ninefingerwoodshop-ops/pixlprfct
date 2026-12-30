@@ -18,7 +18,7 @@ import {readPaintMedia} from './paint-textures.js';
 let motionTools=null,renderToolInspector=()=>{};
 import {previewPaints} from './paint-shaders.js';
 import {resolvePatternPaints} from './paint-textures.js';
-import {reconcilePaints,commitPaintEdit} from './paints.js';
+import {reconcilePaints,commitPaintEdit,paints,withPaints,paintMode,plainFill} from './paints.js';
 import {editingPaint} from './paint-stack-inspector.js';
 import {effectBlur} from './effect-values.js';
 import {textEditSession,mountTextEditor,drawnText} from './text-editing.js';
@@ -126,7 +126,7 @@ import {canvasFill} from './gradients.js';
 import {gradientHandles,gradientHit,gradientPosition,moveGradientHandle,addGradientStopAt,drawGradientHandles} from './gradient-edit.js';
 import {renderGradientControls} from './gradient-controls.js';
 import { letterSpacing, fontBaseline, textBaseline, textStyle, fontCss, fontMeasure, decorationBar, layoutText, textSvg, textSize, resizeText } from './typography.js';
-import {commonValue,styleText,toggleValue,textStyleShortcut} from './text-ranges.js';
+import {commonValue,styleText,toggleValue,textStyleShortcut,withoutFill,BASE_FILL} from './text-ranges.js';
 import { bounds, marqueeSelection, layerRange, selectionRoots, selectionTarget, childSelection, parentSelection, siblingSelection, descendants, visibleInTree, lockedInTree, canvasSelection } from './selection.js';
 import {clippingFrames,paintBounds,frameAt,clipDefinitions,clipSvg,dropParent,fullyEncloses} from './scene.js';
 import {imageLayout,imageSvg,readImage} from './images.js';
@@ -210,7 +210,7 @@ document.addEventListener('paint-selection',()=>{editingGradient=0;activeGradien
 function setSelection(ids,{preservePrototypeLink=false}={}) { if(textEditing&&(ids.length!==1||ids[0]!==textEditing.id)&&!finishText({render:false}))return; if(!preservePrototypeLink||ids.length!==1||ids[0]!==selected)prototypeLinkSelected=false; if(ids.length!==1||ids[0]!==selected)prototypeInteraction=0; gridPickerPreview=null; if(ids.length!==1||ids[0]!==editingGridAreas){tooltips?.hideFor($('grid-area-status'));editingGridAreas=0;activeGridArea=null;} if(ids.length!==1||ids[0]!==editingLayout){editingLayout=0;activeSpacing=null;} if(ids.length!==1||ids[0]!==trackSelection?.frameId)trackSelection=null; selectedIds = new Set([...selectionRoots(pageShapes(),ids),...ids.filter(id=>!pageShapes().some(s=>s.id===id))]); pasteContext.select([...selectedIds]); selected = [...selectedIds].at(-1) || 0; if(ids.length!==1 || ids[0]!==editingPath){editingPath=0;activeNode=-1;} if(ids.length!==1||ids[0]!==editingGradient){editingGradient=0;activeGradient=null;} }
 function previewText(value){
   if(!textEditing)return;
-  try{textEditing.preview(value,inlineText.styles());inlineText.invalid(false);$('text').value=value;draw();}
+  try{textEditing.preview(value,inlineText.styles());inlineText.invalid(false);$('text').value=value;for(const font of usedFonts(textEditing.document.shapes.filter(s=>s.id===textEditing.id)))loadGoogleFont(font.font_family,font.font_weight).catch(()=>{});draw();}
   catch(error){inlineText.invalid(true);toast(String(error));}
 }
 function finishText({focus=false,render=true}={}){
@@ -220,29 +220,60 @@ function finishText({focus=false,render=true}={}){
   catch(error){inlineText.invalid(true);toast(String(error));return false;}
   // Inspector actions may have captured this shape before the caret opened.
   // Keep their text current until the next inspector render replaces them.
-  const previous=pageShapes().find(s=>s.id===session.id),saved=JSON.parse(editor.snapshot()).shapes.find(s=>s.id===session.id);if(previous){previous.text=session.text;if(saved)Object.assign(previous,{typography:saved.typography,text_ranges:saved.text_ranges,text_style:saved.text_style});}
+  const previous=pageShapes().find(s=>s.id===session.id),saved=JSON.parse(editor.snapshot()).shapes.find(s=>s.id===session.id);if(previous){previous.text=session.text;if(saved)Object.assign(previous,{typography:saved.typography,text_ranges:saved.text_ranges,text_style:saved.text_style,fill:saved.fill,fill_style:saved.fill_style,appearance:saved.appearance,variable_bindings:saved.variable_bindings});}
   textEditing=null;inlineText.close();
   if(render)refresh();else{snapshot();draw();persist();$('undo').disabled=!editor.can_undo();$('redo').disabled=!editor.can_redo();}
   $('hint').textContent='Double-click text or press Enter to edit · T to create text';
   if(focus)canvas.focus({preventScroll:true});
   return true;
 }
-// Weight, italic and decoration restyle the selected words while editing, or
-// the whole layer otherwise.
-const textRangeControl=target=>!!target.closest?.('[data-text-range],.type-settings-trigger,.inspector-select-menu');
+// Font, size, weight, italic, decoration and color restyle the selected words
+// while editing, or the whole layer otherwise.
+const textRangeControl=target=>!!target.closest?.('[data-text-range],.type-settings-trigger,.inspector-select-menu,#fill-paint-popover');
 function textStyleTarget(){
-  if(textEditing){const {typography,ranges,text,start,end,pending}=inlineText.selection();return {typography:start===end&&pending?{...typography,...pending}:typography,ranges:start===end&&pending?[]:ranges,length:text.length,start,end};}
-  const shape=current();return shape?.kind==='text'?{typography:textStyle(shape),ranges:shape.text_ranges??[],length:shape.text.length,start:0,end:shape.text.length}:null;
+  if(textEditing){const {typography,fill,ranges,text,start,end,pending}=inlineText.selection();return {typography:{...typography,fill},ranges,length:text.length,start,end,pending:start===end?pending:null};}
+  const shape=current();return shape?.kind==='text'?{typography:{...textStyle(shape),fill:plainFill(shape)},ranges:shape.text_ranges??[],length:shape.text.length,start:0,end:shape.text.length}:null;
 }
-const textStyleValue=key=>{const t=textStyleTarget();return t?commonValue(t.typography,t.ranges,t.length,key,t.start,t.end):undefined;};
+const textStyleValue=key=>{const t=textStyleTarget();if(!t)return undefined;return t.pending?.[key]??(t.pending&&key in t.pending?commonValue(t.typography,[],0,key):commonValue(t.typography,t.ranges,t.length,key,t.start,t.end));};
 function applyTextStyle(patch){
-  if(textEditing){inlineText.apply(patch);return;}
+  if(textEditing){inlineText.apply(patch,{focus:!('fill' in patch)});return;}
   const shapes=selectionShapes().filter(s=>s.kind==='text');if(!shapes.length)return;
   if(!canvasEditable()){toast('Unlock the selection first');return;}
   updateMany(shapes.map(s=>({...s,...styleText({typography:textStyle(s),text_ranges:s.text_ranges??[],length:s.text.length},patch)})));
 }
 function toggleTextStyle(name){const t=textStyleTarget();if(!t)return;if(textEditing)inlineText.toggle(name);else applyTextStyle(toggleValue(t.typography,t.ranges,t.length,name,t.start,t.end));}
+// What the Fill section shows and edits: the selected words' color, or the layer.
+function fillSource(channel){
+  const layer=current();if(channel!=='fill'||layer?.kind!=='text'||!textEditing&&!layer.text_ranges?.some(r=>r.fill))return layer;
+  let shape=layer;if(textEditing){shape=textEditing.document.shapes.find(s=>s.id===textEditing.id)??layer;shape={...shape,fill_style:0,variable_bindings:{}};}
+  const value=textStyleValue('fill');
+  if(value===undefined)return {...withPaints(shape,'fill',[]),_mixedFill:true};
+  if(value===BASE_FILL||value===plainFill(shape))return shape;
+  return withPaints(shape,'fill',[{id:1,color:value,opacity:paints(shape,'fill')[0]?.opacity??1,visible:true,gradient:null}]);
+}
+function changeFill(next,channel){
+  const shape=current(),colored=shape?.text_ranges?.some(r=>r.fill);
+  if(channel!=='fill'||shape?.kind!=='text'||!textEditing&&!colored){update(next);return;}
+  const before=fillSource('fill');
+  // A change to the whole layer replaces the colors of its words.
+  if(!textEditing){update({...(before._mixedFill?shape:next),text_ranges:withoutFill(shape.text_ranges)});return;}
+  if(before._mixedFill){applyTextStyle({fill:null});return;}
+  const was=paints(before,'fill'),now=paints(next,'fill'),old=p=>was.find(o=>o.id===p.id)??{};
+  const changed=now.find(p=>paintMode(p)==='solid'&&(old(p).color!==p.color||paintMode(old(p))!=='solid'));
+  if(changed&&now.length===was.length&&now.every(p=>['opacity','visible'].every(key=>p[key]===old(p)[key])&&(p.blend_mode??'normal')===(old(p).blend_mode??'normal'))){applyTextStyle({fill:changed.color.toLowerCase()});return;}
+  if(!allTextSelected('Selected words can only have a solid color. Select all the text to change its opacity or use other paints.')){syncTextStyleControls();return;}
+  const live=current();update({...live,fill:next.fill,appearance:next.appearance,text_ranges:withoutFill(live.text_ranges)});
+}
+// Styles, variables and other paints belong to the whole layer.
+function allTextSelected(message='Select all the text to use a style or variable'){
+  if(!textEditing)return true;const {start,end,length}=textStyleTarget();
+  if(start>0||end<length||!length){toast(message);return false;}
+  return finishText();
+}
+const typeField=(input,value,placeholder='')=>{input.value=value??'';input.placeholder=value===undefined?'Mixed':placeholder;};
 function syncTextStyleControls(){
+  const size=textStyleValue('font_size');typeField($('font-size'),size===undefined?size:Math.round(size*100)/100);typeField($('font-family'),textStyleValue('font_family'),'Search or enter a Google font');
+  if(textEditing){const shape=current();updateCompactInspector(shape);updatePaintPopovers(shape);colorStyleControls?.update();}
   const weight=textStyleValue('font_weight'),select=$('font-weight');let mixed=select.querySelector('[value="mixed"]');
   if(weight===undefined){if(!mixed){mixed=document.createElement('option');mixed.value='mixed';mixed.textContent='Mixed';mixed.hidden=true;select.append(mixed);}select.value='mixed';}
   else{mixed?.remove();if(![...select.options].some(o=>Number(o.value)===weight)){const option=document.createElement('option');option.value=weight;option.textContent=String(weight);select.append(option);}select.value=String(weight);}
@@ -931,7 +962,6 @@ function renderPropertiesNow() {
   $('text-section').hidden = shape.kind !== 'text'; $('text').value = shape.text; $('visible').checked = !shape.hidden;
   if (shape.kind === 'text') {
     const style = textStyle(shape);
-    $('font-family').value = style.font_family; $('font-size').value = Math.round(style.font_size * 100) / 100;
     syncTextStyleControls(); $('line-height').value = style.line_height;
     $('text-align').value = style.align; $('text-wrap').checked = style.wrap;
     $('text-sizing').value=style.sizing; $('text-wrap').disabled=style.sizing!=='fixed';
@@ -956,7 +986,7 @@ function drawShape(shape, target=ctx) {
   if(shape.kind==='image'&&shape.image){const entry=rasterEntry(shape.image.data_url);if(entry.ready){const p=imageLayout(shape);ctx.save();flipCanvas(ctx,shape);fill(()=>ctx.drawImage(entry.bitmap,p.sx,p.sy,p.sw,p.sh,p.dx,p.dy,p.dw,p.dh));ctx.restore();}else{ctx.fillStyle='#e5e7eb';fill(()=>ctx.fillRect(shape.x,shape.y,shape.width,shape.height));}}
   else if (shape.points?.length) { const path = new Path2D(vectorPath(shape)); if(a.fill_enabled)fill(()=>ctx.fill(path));if(a.stroke_enabled)stroke(()=>shape.closed?drawAlignedStroke(ctx,shape,{stroke:c=>c.stroke(path),fill:c=>c.fill(path)}):drawVectorStroke(ctx,shape,path)); }
   else if (shape.kind === 'text') {
-    const layout = textLayout(shape),glyphs=(c,kind)=>{if(shape.editor_meta?.text_path){c.save();c.font=fontCss(layout.style);c.textBaseline='alphabetic';c.textAlign='center';for(const glyph of pathGlyphs(shape,text=>c.measureText(text).width)){c.save();c.translate(glyph.x,glyph.y);c.rotate(glyph.angle);c[kind+'Text'](glyph.text,0,0);c.restore();}c.restore();return;}c.save();c.beginPath();c.rect(shape.x,shape.y,shape.width,shape.height);c.clip();c.font=fontCss(layout.style);c.letterSpacing=letterSpacing(layout.style)+'px';c.textBaseline='alphabetic';c.textAlign=layout.style.align;for(const line of layout.lines){if(!line.spans){c[kind+'Text'](line.text,line.x,line.y+layout.baseline);continue;}c.textAlign='left';for(const span of line.spans){c.font=fontCss(span.style);c[kind+'Text'](span.text,span.x,line.y+layout.baseline);if(span.style.decoration){const bar=decorationBar(span,line.y+layout.baseline);c[kind+'Rect'](bar.x,bar.y,bar.width,bar.height);}}}c.restore();};
+    const layout = textLayout(shape),glyphs=(c,kind)=>{if(shape.editor_meta?.text_path){c.save();c.font=fontCss(layout.style);c.textBaseline='alphabetic';c.textAlign='center';for(const glyph of pathGlyphs(shape,text=>c.measureText(text).width)){c.save();c.translate(glyph.x,glyph.y);c.rotate(glyph.angle);c[kind+'Text'](glyph.text,0,0);c.restore();}c.restore();return;}c.save();c.beginPath();c.rect(shape.x,shape.y,shape.width,shape.height);c.clip();c.font=fontCss(layout.style);c.letterSpacing=letterSpacing(layout.style)+'px';c.textBaseline='alphabetic';c.textAlign=layout.style.align;for(const line of layout.lines){if(!line.spans){c[kind+'Text'](line.text,line.x,line.y+layout.baseline);continue;}c.textAlign='left';const layerFill=c.fillStyle;for(const span of line.spans){if(kind==='fill'){if(span.style.fill==='none')continue;c.fillStyle=span.style.fill||layerFill;}c.font=fontCss(span.style);c.letterSpacing=letterSpacing(span.style)+'px';c[kind+'Text'](span.text,span.x,line.y+layout.baseline);if(span.style.decoration){const bar=decorationBar(span,line.y+layout.baseline);c[kind+'Rect'](bar.x,bar.y,bar.width,bar.height);}}c.fillStyle=layerFill;}c.restore();};
     if(a.fill_enabled)fill(()=>glyphs(ctx,'fill'));if(a.stroke_enabled)stroke(()=>drawAlignedStroke(ctx,shape,{stroke:c=>glyphs(c,'stroke'),fill:c=>glyphs(c,'fill')}));
   } else {
     if(a.fill_enabled)fill(()=>ctx.fill(outline));
@@ -1212,7 +1242,7 @@ async function exportArtwork(){
     if(options.background&&!/^#[0-9a-f]{6}$/i.test(options.background))throw new Error('Invalid export background');
     const page=pdfPageSize(box),surface=new OffscreenCanvas(size.width,size.height),output=surface.getContext('2d');if(options.background){output.fillStyle=options.background;output.fillRect(0,0,size.width,size.height);}output.setTransform(options.scale,0,0,options.scale,-box.x*options.scale,-box.y*options.scale);drawScene(shapes,output,drawShape);
     const rgba=output.getImageData(0,0,size.width,size.height).data;surface.width=1;surface.height=1;
-    const pdfPage=await pdfImagePage({...page,pixelWidth:size.width,pixelHeight:size.height,rgba,text:pdfTextRuns(shapes,box,(shape,value,style=textStyle(shape))=>{measureCtx.font=fontCss(style);return measureCtx.measureText(value).width;},shape=>fontBaseline(textStyle(shape),measureCtx))});bytes+=pdfPage.image.rgb.length+(pdfPage.image.alpha?.length??0);if(bytes>134217728)throw new Error('PDF export exceeds 128 MB. Export fewer pages or reduce scale.');pages.push(pdfPage);
+    const pdfPage=await pdfImagePage({...page,pixelWidth:size.width,pixelHeight:size.height,rgba,text:pdfTextRuns(shapes,box,(shape,value,style=textStyle(shape))=>{measureCtx.font=fontCss(style);return measureCtx.measureText(value).width;},(shape,style=textStyle(shape))=>fontBaseline(style,measureCtx))});bytes+=pdfPage.image.rgb.length+(pdfPage.image.alpha?.length??0);if(bytes>134217728)throw new Error('PDF export exceeds 128 MB. Export fewer pages or reduce scale.');pages.push(pdfPage);
    }
    else{const raster=rasterSettings(options.format,options.background,options.quality),entries=shapes.filter(s=>s.image).map(s=>rasterEntry(s.image.data_url));await Promise.all(entries.map(e=>e.promise));if(entries.some(e=>!e.ready))throw new Error('An embedded image could not be decoded');
     const surface=new OffscreenCanvas(size.width,size.height),output=surface.getContext('2d');if(raster.background){output.fillStyle=raster.background;output.fillRect(0,0,size.width,size.height);}output.setTransform(options.scale,0,0,options.scale,-box.x*options.scale,-box.y*options.scale);drawScene(shapes,output,drawShape);blob=await surface.convertToBlob({type:raster.type,quality:raster.quality});surface.width=1;surface.height=1;if(blob.type!==raster.type)throw new Error('This browser cannot encode '+options.format.toUpperCase());extension=raster.extension;
@@ -1597,17 +1627,18 @@ function bind() {
   }
   editorDOM.querySelectorAll('[data-align]').forEach(button => button.onclick = () => safe(() => { editor.align_many(selectionJson(),button.dataset.align); refresh(); }));
   editorDOM.querySelectorAll('[data-distribute]').forEach(button => button.onclick = () => safe(() => { editor.distribute_many(selectionJson(),button.dataset.distribute); refresh(); }));
-  $('multi-fill').onchange = () => updateMany(selectionShapes().map(s => ({...s,fill:$('multi-fill').value,appearance:{...appearance(s),gradient:null}})));
+  $('multi-fill').onchange = () => updateMany(selectionShapes().map(s => ({...s,...(s.text_ranges?.length?{text_ranges:withoutFill(s.text_ranges)}:{}),fill:$('multi-fill').value,appearance:{...appearance(s),gradient:null}})));
   $('multi-duplicate').onclick = duplicateSelection; $('multi-delete').onclick = deleteSelection;
   const styleFields = { 'font-family': 'font_family', 'font-size': 'font_size', 'font-weight': 'font_weight', 'line-height': 'line_height', 'text-align': 'align', 'text-wrap': 'wrap' };
   $('text-sizing').onchange=()=>{const s=current();if(s?.kind!=='text')return;const sizing=$('text-sizing').value;update({...s,typography:{...textStyle(s),sizing},layout_item:{...s.layout_item,fill_width:sizing==='width'?false:s.layout_item.fill_width,fill_height:sizing!=='fixed'?false:s.layout_item.fill_height}});};
   for (const [id, key] of Object.entries(styleFields)) $(id).onchange = () => {
     const shape = current(); if (shape?.kind !== 'text') return;
     const value = id === 'text-wrap' ? $(id).checked : ['font-size', 'font-weight', 'line-height'].includes(id) ? Number($(id).value) : $(id).value;
-    if(key==='font_weight'){applyTextStyle({font_weight:value});return;}
+    if(key==='font_size'&&!(value>=1&&value<=512)){syncTextStyleControls();return;}
+    if(['font_size','font_weight'].includes(key)){applyTextStyle({[key]:value});return;}
     update({ ...shape, typography: { ...textStyle(shape), [key]: value } }); renderProperties();
   };
-  let fontEditId=0;const originalFont=$('font-family'),familyInput=fontInput(originalFont.value,family=>{const s=current();if(s?.id===fontEditId&&s?.kind==='text')update({...s,typography:{...textStyle(s),font_family:family}});});familyInput.id='font-family';familyInput.addEventListener('focus',()=>{fontEditId=selected;});familyInput.addEventListener('input',()=>{fontEditId=selected;});originalFont.replaceWith(familyInput);
+  let fontEditId=0;const originalFont=$('font-family'),familyInput=fontInput(originalFont.value,family=>{const s=current();if(s?.id===fontEditId&&s?.kind==='text')applyTextStyle({font_family:family});});familyInput.id='font-family';familyInput.addEventListener('focus',()=>{fontEditId=selected;});familyInput.addEventListener('input',()=>{fontEditId=selected;});originalFont.replaceWith(familyInput);
   $('fit-text').onclick = () => { if (current()?.kind === 'text') update({ ...current(), height: Math.ceil(textLayout(current()).height) }); };
   canvas.ondblclick = event => {
     if(textEditing)return;
@@ -1625,7 +1656,7 @@ function bind() {
     }
     else if(current()?.points?.length) $('edit-path').click();
   };
-  document.fonts.addEventListener('loadingdone', () => safe(()=>{viewportRenderer.invalidate();editor.refresh_text_layout();refresh();}));
+  document.fonts.addEventListener('loadingdone', () => safe(()=>{viewportRenderer.invalidate();editor.refresh_text_layout();refresh();if(textEditing)previewText(inlineText.value());}));
   $('add-page').onclick = () => safe(() => { editor.add_page(); refresh(); setTool('select'); toast('New page added — pick a tool to start designing'); });
   $('duplicate-page').onclick = () => safe(() => { editor.duplicate_page(doc.active_page); refresh(); setTool('select'); toast('Page duplicated'); });
   $('delete-page').onclick = () => safe(() => { editor.delete_page(doc.active_page); refresh(); toast('Page deleted. Use Undo to restore it.'); });
@@ -1984,6 +2015,8 @@ function bind() {
     if (editorDOM.querySelector('dialog[open]:not(.variables-dialog):not(#prototype-interaction-modal):not(.slot-property-live)') || event.target.closest('.variables-dialog,#prototype-interaction-modal,.slot-property-live')) return;
     if (event.target.closest('input,textarea,select,[contenteditable]')) return;
     const key = event.key.toLowerCase(), mod = event.ctrlKey || event.metaKey;
+    // While words are edited from the inspector, shortcuts must not reach the layer.
+    if(textEditing){if(mod&&['z','y'].includes(key)){event.preventDefault();inlineText[key==='y'||event.shiftKey?'redo':'undo']();}else if(key==='escape'){event.preventDefault();finishText({focus:true});}return;}
     if(prototypeConnections&&prototypeLinkSelected&&event.target===canvas&&!mod&&!event.altKey&&['delete','backspace'].includes(key)){
       event.preventDefault();const shape=current(),list=shape?interactions(shape):[];
       if(list[prototypeInteraction]){update(withInteractions(shape,list.filter((_,index)=>index!==prototypeInteraction)));prototypeLinkSelected=true;}
@@ -2138,7 +2171,7 @@ try {
   if(stored&&!recoveryBlocked)local.adopt(editor.snapshot());
   updateRecovery=localRecovery({session:local,host:editorDOM.querySelector('.left-footer'),download:downloadLocalCopy,load:loadDesign,report:toast});
   if(requestedProject?.kind!=='cloud'&&!recoveryBlocked)try{const recovery=local.recovery();if(recovery){editor.load(recovery.body);editor.clear_history();local.restore(recovery);toast('Recovered unsaved local changes');}}catch(error){recoveryBlocked=true;toast(error.message);}
-  updateInspectorLayout=installInspectorLayout();installBooleanMenu();installMaskControls();updateToolbelt=installToolbelt({action:key=>{if(key==='code'){setTool('select');development.activate('development');}else if(key==='media')$('place-image').click();else{development.activate('design');setTool('spec');}},modeChanged:mode=>{setTool(mode==='draw'?'pencil':'select');development?.activate(mode==='dev'?'inspect':mode==='motion'?'motion':'design');motionTools?.mode(mode==='motion');}});updateAutoLayoutInspector=installAutoLayoutInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateLayoutSizing=installLayoutSizing({selection:selectionShapes,all:pageShapes,change:updateMany});updateVariables=installVariables({document:()=>doc,current,change:update,history:action=>{editor[action]();refresh();},save:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();}),pageMode:(id,collection,mode)=>safe(()=>{editor.set_page_variable_mode(id,collection,mode);refresh();}),mode:(id,collection,mode)=>safe(()=>{editor.set_variable_mode(id,collection,mode);refresh();})});updateCompactInspector=installCompactInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateContextualActions=installContextualActions({current,change:update,shapes:pageShapes});updateRectangleInspector=installRectangleInspector({transform:transformSelection,current,change:update});updatePaintPopovers=installPaintPopovers({current,change:update,document:()=>doc,colorStyles:{read:()=>doc.color_styles??[],edit:(...args)=>colorStyleControls.edit(...args),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();})},saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});installLayerDrop($('layers'),(id,target,position,ids,copy)=>safe(()=>{if(copy){setSelection(JSON.parse(editor.duplicate_drop_layers(JSON.stringify(ids),target,position)));}else{editor.drop_layers(JSON.stringify(ids),target,position);setSelection(ids);}refresh();}),{onDestinationChange:id=>{layerDragDestination=id;scheduleViewportDraw();},destinationParent:(target,position)=>layerDropParent(pageShapes(),target,position),destinationName:(target,position)=>layerDropDestination(pageShapes(),target,position,activePage()?.name??'Page'),project:(target,position,deltaX,ids)=>projectLayerDrop(pageShapes(),target,position,deltaX,ids),dropReason:(ids,target,position,copy)=>layerDropReason(pageShapes(),ids,target,position,copy),canDrop:(ids,target,position,copy)=>layerDropAllowed(pageShapes(),ids,target,position,copy),selection:()=>[...selectedIds],previewLayers:ids=>pageShapes().reverse().filter(s=>ids.includes(s.id)).map(s=>({name:s.name,icon:icon(componentLabelType(s)?(componentLabelType(s)==='master'?'component':'instance'):s.auto_layout?.direction?'layout-'+s.auto_layout.direction:s.kind)})),collapse:row=>row.dispatchEvent(new Event('layer-drag-collapse')),expand:row=>row.dispatchEvent(new Event('layer-drag-expand'))});bind(); updateFigmaInspector=installFigmaInspector({current,change:update});
+  updateInspectorLayout=installInspectorLayout();installBooleanMenu();installMaskControls();updateToolbelt=installToolbelt({action:key=>{if(key==='code'){setTool('select');development.activate('development');}else if(key==='media')$('place-image').click();else{development.activate('design');setTool('spec');}},modeChanged:mode=>{setTool(mode==='draw'?'pencil':'select');development?.activate(mode==='dev'?'inspect':mode==='motion'?'motion':'design');motionTools?.mode(mode==='motion');}});updateAutoLayoutInspector=installAutoLayoutInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateLayoutSizing=installLayoutSizing({selection:selectionShapes,all:pageShapes,change:updateMany});updateVariables=installVariables({document:()=>doc,current,change:update,history:action=>{editor[action]();refresh();},save:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();}),pageMode:(id,collection,mode)=>safe(()=>{editor.set_page_variable_mode(id,collection,mode);refresh();}),mode:(id,collection,mode)=>safe(()=>{editor.set_variable_mode(id,collection,mode);refresh();})});updateCompactInspector=installCompactInspector(fillSource,changeFill,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{if(!allTextSelected())return;editor.bind_variable(id,path,variable);refresh();})});updateContextualActions=installContextualActions({current,change:update,shapes:pageShapes});updateRectangleInspector=installRectangleInspector({transform:transformSelection,current,change:update});updatePaintPopovers=installPaintPopovers({current:fillSource,change:changeFill,document:()=>doc,colorStyles:{read:()=>doc.color_styles??[],edit:(...args)=>colorStyleControls.edit(...args),apply:(id,channel)=>safe(()=>{if(!allTextSelected())return;editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();})},saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{if(!allTextSelected())return;editor.bind_variable(id,path,variable);refresh();})});installLayerDrop($('layers'),(id,target,position,ids,copy)=>safe(()=>{if(copy){setSelection(JSON.parse(editor.duplicate_drop_layers(JSON.stringify(ids),target,position)));}else{editor.drop_layers(JSON.stringify(ids),target,position);setSelection(ids);}refresh();}),{onDestinationChange:id=>{layerDragDestination=id;scheduleViewportDraw();},destinationParent:(target,position)=>layerDropParent(pageShapes(),target,position),destinationName:(target,position)=>layerDropDestination(pageShapes(),target,position,activePage()?.name??'Page'),project:(target,position,deltaX,ids)=>projectLayerDrop(pageShapes(),target,position,deltaX,ids),dropReason:(ids,target,position,copy)=>layerDropReason(pageShapes(),ids,target,position,copy),canDrop:(ids,target,position,copy)=>layerDropAllowed(pageShapes(),ids,target,position,copy),selection:()=>[...selectedIds],previewLayers:ids=>pageShapes().reverse().filter(s=>ids.includes(s.id)).map(s=>({name:s.name,icon:icon(componentLabelType(s)?(componentLabelType(s)==='master'?'component':'instance'):s.auto_layout?.direction?'layout-'+s.auto_layout.direction:s.kind)})),collapse:row=>row.dispatchEvent(new Event('layer-drag-collapse')),expand:row=>row.dispatchEvent(new Event('layer-drag-expand'))});bind(); updateFigmaInspector=installFigmaInspector({current,change:update});
   updateTextStyles=installTextStyleControls({rangeValue:textStyleValue,toggleRange:toggleTextStyle,current,change:update,document:()=>doc,save:(style,layer)=>safe(()=>{const id=editor.save_text_style(JSON.stringify(style),layer);refresh();return id;}),apply:id=>safe(()=>{editor.apply_text_style(selectionJson(),id);refresh();}),remove:id=>safe(()=>{editor.remove_text_style(id);refresh();})});
   colorStyleControls=installColorStyleControls({textLayout,current,document:()=>doc,save:(style,layer,stroke)=>saveDocumentStyle('color',style,layer,stroke),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();}),remove:id=>removeDocumentStyle('color',id),saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();}});
   const effectHost=document.createElement('div'),effectHeading=document.createElement('div');effectHost.append(effectHeading);pageEffectStyles=createEffectStyleControls(effectHost,effectHeading,renderShadowControls);

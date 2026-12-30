@@ -8,6 +8,7 @@ import {compileCssScene} from '../web/css-renderer.js';
 import {pdfTextRuns} from '../web/pdf-text.js';
 import {textEditSession} from '../web/text-editing.js';
 import {usedFonts} from '../web/google-fonts.js';
+import {paintLayers,plainFill} from '../web/paints.js';
 await init({module_or_path:await readFile(new URL('../web/pkg/pixlprfct_core_bg.wasm',import.meta.url))});
 const base={font_family:'Inter',font_size:10,font_weight:400,align:'left',vertical_align:'top',line_height:1,wrap:true,sizing:'fixed'};
 // Bold letters are twice as wide, so a style applied to the wrong words shows.
@@ -58,4 +59,32 @@ test('a word styled while editing saves with the text as one undo step',t=>{
  assert.equal(session.commit(),true);assert.deepEqual(get().text_ranges,[{start:4,end:7,font_weight:800}]);
  assert.equal(textEditSession(e,get()).commit(),false);const again=textEditSession(e,get());again.preview(get().text,{typography:get().typography,text_ranges:get().text_ranges});assert.equal(again.commit(),false);
  e.undo();assert.equal(e.snapshot(),before);
+});
+test('a larger word makes only its own line taller, on a shared baseline',()=>{
+ // Without a canvas, letters rise .8 of their size above the baseline.
+ const big=[{start:4,end:7,font_size:30}],own=text=>layoutText(shape(text,big),measure);
+ const layout=own('one two six\nnext');assert.equal(layout.height,40);assert.equal(layout.lines[0].y+layout.baseline,24);assert.equal(layout.lines[1].y+layout.baseline,38);
+ const small=layoutText(shape('one\ntwo',[{start:3,end:7,font_size:4}]),measure);assert.equal(small.height,14);
+ const bottom=layoutText(shape('one two',big,{typography:{vertical_align:'bottom'}}),measure);assert.equal(bottom.lines[0].y+bottom.baseline,94);assert.equal(bottom.offset,70);
+ assert.equal(textSize(shape('one two',big,{typography:{sizing:'height'}}),measure)[1],30);
+ const blank=layoutText(shape('a\n\nb',[{start:1,end:3,font_size:30}]),measure);assert.equal(blank.height,70);
+});
+test('size, font and color reach SVG, CSS, PDF and font loading',()=>{
+ const s=shape('one two',[{start:4,end:7,font_size:30,font_family:'Lora',fill:'#ff0000'}]),svg=textSvg(s,layoutText(s,measure));
+ assert.match(svg,/font-family="Lora" font-size="30" fill="#ff0000" font-weight="400">two</);assert.equal(svg.match(/#ff0000/g).length,1);
+ const r=compileCssScene([s],{textLayout:x=>layoutText(x,measure)}),css=r.css??r.html;
+ assert.match(css,/>\.px-words\{display:block;font-size:0;line-height:0\}/);assert.match(css,/px-text-0\{[^}]*font-size:10px;line-height:1/);assert.match(css,/px-text-1\{[^}]*font-family:"Lora"[^}]*font-size:30px[^}]*color:rgb\(from #ff0000 r g b/);
+ assert.deepEqual(pdfTextRuns([s],{x:0,y:0,width:1000,height:100},(_,text,style)=>measure(text,style),(_,style)=>(style??base).font_size*.8).map(r=>[r.text,r.size,r.y]),[['one ',10,24],['two',30,24]]);
+ assert.deepEqual(usedFonts([s]).map(f=>f.font_family),['Inter','Lora']);
+});
+test('a colored word is painted once over stacked fills and never over a stroke',()=>{
+ const paint=(id,more={})=>({id,color:'#00ff00',opacity:1,visible:true,gradient:null,...more}),s=shape('one two',[{start:4,end:7,fill:'#ff0000'}],{appearance:{opacity:1,fills:[paint(1,{visible:false}),paint(2),paint(3)],strokes:[paint(1)]}});
+ const layers=paintLayers(s);assert.deepEqual(layers.map(l=>[l.id,l.text_ranges.map(r=>r.fill)]),[['1-fill-3',['none']],['1-fill-2',['#ff0000']],['1-stroke-1',[]]]);
+ assert.equal(plainFill(s),undefined);assert.equal(plainFill(shape('a',[])),'#000000');
+});
+test('coloring all of the text changes the layer, and null returns words to it',()=>{
+ const t={typography:base,text_ranges:[{start:0,end:3,fill:'#ff0000',italic:true}],length:6,fill:'#000000'};
+ assert.deepEqual(styleText(t,{fill:'#00ff00'}),{fill:'#00ff00',typography:base,text_ranges:[{start:0,end:3,italic:true}]});
+ assert.deepEqual(styleText(t,{fill:null},0,3).text_ranges,[{start:0,end:3,italic:true}]);assert.deepEqual(styleText(t,{fill:'#000000'},0,3).text_ranges,[{start:0,end:3,italic:true}]);
+ assert.equal(commonValue({...base,fill:'#000000'},t.text_ranges,6,'fill'),undefined);assert.equal(commonValue(base,[],6,'fill'),'base');
 });

@@ -1,12 +1,18 @@
 // Styles for part of a text layer. `typography` is the base style; each entry in
 // `text_ranges` overrides some of it between two UTF-16 offsets.
-const KEYS=['font_weight','italic','decoration'];
-const baseValue=(base,key)=>key==='font_weight'?base.font_weight:key==='italic'?!!base.italic:base.decoration||'none';
+const KEYS=['font_weight','italic','decoration','font_size','font_family','fill'];
+// The layer's own fill reads as 'base' unless the caller knows it is one solid color.
+export const BASE_FILL='base';
+const baseValue=(base,key)=>key==='italic'?!!base.italic:key==='decoration'?base.decoration||'none':key==='fill'?base.fill??BASE_FILL:base[key];
 const overrides=range=>Object.fromEntries(KEYS.filter(key=>range[key]!=null).map(key=>[key,range[key]]));
 const same=(a,b)=>KEYS.every(key=>a[key]===b[key]);
 
 export const isRich=(shape,base)=>!!shape.text_ranges?.length||!!base.decoration;
 export const rangeStyle=(base,range)=>{const own=overrides(range),decoration=own.decoration??base.decoration;return {...base,...own,decoration:decoration==='none'?'':decoration??''};};
+
+// Lines keep one height until a range changes the font or its size.
+export const isSized=ranges=>!!ranges?.some(r=>r.font_size!=null||r.font_family!=null);
+export const withoutFill=ranges=>ranges?.filter(r=>Object.keys(overrides(r)).some(key=>key!=='fill')).map(r=>{const range={...r};delete range.fill;return range;});
 
 // The whole text in order, cut wherever the style changes: {start,end,range}.
 export function textSegments(length,ranges=[]){
@@ -41,15 +47,18 @@ export function commonValue(base,ranges,length,key,start=0,end=length){
 }
 
 // Restyles part of the text. Styling all of it changes the base style, as it
-// does when the whole layer is selected.
-export function styleText({typography,text_ranges=[],length},patch,start=0,end=length){
+// does when the whole layer is selected; a color for all of it comes back as
+// `fill` because the layer stores that outside its typography. A null value
+// returns the words to the layer's own style.
+export function styleText({typography,text_ranges=[],length,fill:baseFill},patch,start=0,end=length){
+ const own={...typography,fill:baseFill};
  if(start<=0&&end>=length){
-  const base={...patch};if(base.decoration==='none')base.decoration='';
-  return {typography:{...typography,...base},text_ranges:collect(textSegments(length,text_ranges).map(s=>({...s,range:Object.fromEntries(Object.entries(s.range).filter(([key])=>!(key in patch)))})))};
+  const {fill,...rest}=patch,base=Object.fromEntries(Object.entries(rest).filter(([,value])=>value!=null));if(base.decoration==='none')base.decoration='';
+  return {...(fill?{fill}:{}),typography:{...typography,...base},text_ranges:collect(textSegments(length,text_ranges).map(s=>({...s,range:Object.fromEntries(Object.entries(s.range).filter(([key])=>!(key in patch)))})))};
  }
  const cut=textSegments(length,text_ranges).flatMap(s=>[[s.start,Math.min(s.end,start)],[Math.max(s.start,start),Math.min(s.end,end)],[Math.max(s.start,end),s.end]].filter(([a,b])=>a<b).map(([a,b])=>{
   const range=a>=start&&b<=end?{...s.range,...patch}:s.range;
-  return {start:a,end:b,range:Object.fromEntries(Object.entries(range).filter(([key,value])=>value!==baseValue(typography,key)))};
+  return {start:a,end:b,range:Object.fromEntries(Object.entries(range).filter(([key,value])=>value!=null&&value!==baseValue(own,key)))};
  }));
  return {typography,text_ranges:collect(cut)};
 }

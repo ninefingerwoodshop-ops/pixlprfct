@@ -37,6 +37,13 @@ fn apply(shape: &mut Shape, style: &Typography) {
             .remove(&format!("typography.{field}"));
     }
 }
+pub fn valid_font_family(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '-')
+}
 pub fn validate_typography(style: &Typography) -> Result<(), String> {
     if !style.letter_spacing.is_finite()
         || !(-1000.0..=1000.0).contains(&style.letter_spacing)
@@ -49,12 +56,7 @@ pub fn validate_typography(style: &Typography) -> Result<(), String> {
         || !style.line_height.is_finite()
         || !(0.5..=4.0).contains(&style.line_height)
         || !(100..=900).contains(&style.font_weight)
-        || style.font_family.is_empty()
-        || style.font_family.len() > 100
-        || !style
-            .font_family
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '-')
+        || !valid_font_family(&style.font_family)
         || !["left", "center", "right"].contains(&style.align.as_str())
         || !["top", "center", "bottom"].contains(&style.vertical_align.as_str())
     {
@@ -174,7 +176,7 @@ impl Editor {
             let old = shape.clone();
             shape.text_style = style_id;
             if let Some(t) = &style {
-                shape.text_ranges.clear();
+                text_ranges::keep_colors(&mut shape.text_ranges);
                 apply(shape, t);
             }
             components::record_overrides(&old, shape)?;

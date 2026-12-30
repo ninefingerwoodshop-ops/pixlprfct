@@ -39,7 +39,7 @@ export function pdfTextRuns(shapes,box,measure,baselineOf){
   if(!(size>0))continue;
   const widthOf=spacedMeasure((text,own)=>measure(shape,text,own),style);
   // `local` is in the layer's unrotated space; rotation pivots on its top-left corner.
-  const add=(text,local,width,angle,clipToLayer)=>{
+  const add=(text,local,width,angle,clipToLayer,size=style.font_size)=>{
    text=clean(text);if(!text.trim()||!(width>0))return;
    // Keep the words readable: a mirrored run starts where its last glyph is painted.
    if(shape.flip){
@@ -64,9 +64,9 @@ export function pdfTextRuns(shapes,box,measure,baselineOf){
    add(glyphs.map(g=>g.text).join(''),from,width,-Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI,false);
    continue;
   }
-  const baseline=baselineOf(shape),layout=layoutText(shape,(text,own)=>measure(shape,text,own),baseline),fraction=style.align==='center'?.5:style.align==='right'?1:0;
+  const baseline=baselineOf(shape),layout=layoutText(shape,Object.assign((text,own)=>measure(shape,text,own),{baseline:own=>baselineOf(shape,own)}),baseline),fraction=style.align==='center'?.5:style.align==='right'?1:0;
   for(const line of layout.lines){
-   if(line.spans){for(const span of line.spans)for(const run of lineRuns(span.text,text=>widthOf(text,span.style)))add(run.text,{x:span.x+run.offset,y:line.y+layout.baseline},run.width,0,true);continue;}
+   if(line.spans){for(const span of line.spans)for(const run of lineRuns(span.text,text=>widthOf(text,span.style)))add(run.text,{x:span.x+run.offset,y:line.y+layout.baseline},run.width,0,true,span.style.font_size);continue;}
    const left=line.x-fraction*widthOf(line.text);
    for(const run of lineRuns(line.text,widthOf))add(run.text,{x:left+run.offset,y:line.y+layout.baseline},run.width,0,true);
   }

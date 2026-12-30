@@ -1997,7 +1997,7 @@ export const modelReference={
   "TextRange": {
     "file": "src/text_ranges.rs",
     "kind": "struct",
-    "declaration": "#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\npub struct TextRange {\n    pub start: u32,\n    pub end: u32,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub font_weight: Option<u16>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub italic: Option<bool>,\n    /// `none`, `underline` or `strikethrough`.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub decoration: Option<String>,\n}"
+    "declaration": "#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]\npub struct TextRange {\n    pub start: u32,\n    pub end: u32,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub font_weight: Option<u16>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub italic: Option<bool>,\n    /// `none`, `underline` or `strikethrough`.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub decoration: Option<String>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub font_size: Option<f64>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub font_family: Option<String>,\n    /// A solid `#rrggbb` color painted instead of the layer's fill, at the\n    /// layer's fill opacity.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub fill: Option<String>,\n}"
   },
   "TextStyle": {
     "file": "src/text_styles.rs",

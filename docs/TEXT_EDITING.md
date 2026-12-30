@@ -27,4 +27,4 @@ Edits finish before clicking other controls, changing pages/tools, navigating aw
 
 ## Scope
 
-Typography still applies to a whole layer. Mixed font/color runs, text lists, links and other rich-text formatting are not implemented by this change. Actual OS input-method composition is supported through native editing and composition guards, but was not exercised with a live IME during these checks. The engine’s existing 10,000-byte text limit remains in place with a readable validation message.
+Font, size, weight, italic, underline, strikethrough and a solid color can apply to selected words (`text_ranges`, 2026-12-30). Line height, letter spacing, case and alignment apply to the whole layer. Lists, links and justified text are not implemented. Actual OS input-method composition is supported through native editing and composition guards, but was not exercised with a live IME during these checks. The engine’s existing 10,000-byte text limit remains in place with a readable validation message.

@@ -18,6 +18,7 @@ export function scaleShapes(shapes,origin,factor) {
     if(s.layout_grids)scaled.layout_grids=s.layout_grids.map(g=>({...g,size:g.size*factor,gutter:g.gutter*factor,margin:g.margin*factor}));
     if(s.layout_item){scaled.layout_item={...s.layout_item};for(const key of ['min_width','max_width','min_height','max_height'])if(s.layout_item[key]!=null)scaled.layout_item[key]*=factor;}
     if(s.kind==='text') scaled.typography={...textStyle(s),font_size:textStyle(s).font_size*factor};
+    if(s.text_ranges?.some(r=>r.font_size!=null))scaled.text_ranges=s.text_ranges.map(r=>r.font_size==null?r:{...r,font_size:r.font_size*factor});
     return scaled;
   });
 }

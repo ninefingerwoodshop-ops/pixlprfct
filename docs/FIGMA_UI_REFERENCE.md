@@ -1678,12 +1678,18 @@ be flipped. A `.fig` import still ignores a flip stored in the file.
   and the Typography section shows the selection's values ("Bold").
 - With the whole layer selected, a value that differs reads "Mixed". Command B then makes
   the whole layer bold and replaces the partial weights; underlines stay.
+- Setting a selected word to 24px and red changed only that word. With the whole layer
+  selected, size then reads "Mixed" and the Fill section reads "Click + to replace mixed
+  content". The + button gives every word the layer's own color, and sizes stay mixed.
+- A larger word makes its own line taller, and every word on the line shares one baseline.
 - Type settings holds Alignment (with Justify), Decoration (none, underline, strikethrough),
   Case, Vertical trim, List style, Paragraph spacing, Truncate text and Wrap style.
 - The link button in the Text header opens a small "Type or paste URL" field above the
   text. The linked text is underlined.
 - Command Shift 8 turned the whole layer into a bulleted list, indenting it by 18px at 12px.
 
-PixlPrfct differs in two ways: Italic has its own Style row in Type settings, where Figma
+PixlPrfct differs in four ways. A line is as tall as CSS makes it, so exports match the
+canvas; Figma's came out 4px shorter (50px, not 54px, for a 24px word among 12px text at
+150%). A selected word takes one solid color at the layer's fill opacity. Italic has its own Style row in Type settings, where Figma
 lists italics as font styles; and an instance's words cannot be restyled, following the
 existing rule that instance appearance is edited in the main component.

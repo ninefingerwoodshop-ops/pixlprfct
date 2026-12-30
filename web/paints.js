@@ -1,3 +1,4 @@
+import {withoutFill} from './text-ranges.js';
 // Stacks are ordered topmost first. Absent arrays retain the original file format;
 // an empty array explicitly means that the channel has no paints.
 const style=s=>s.appearance??{opacity:1,corner_radius:0,fill_enabled:!s.points?.length||!!s.closed,stroke_enabled:!!s.points?.length,stroke_color:s.points?.length?s.fill:'#000000'};
@@ -44,15 +45,28 @@ export function reconcilePaints(next,previous){
 export function paintLayers(source){
  const s=commitPaintEdit(source),a=style(s);if(!a.fills&&!a.strokes)return [s];
  const base={...s,appearance:{...a}};delete base.appearance.fills;delete base.appearance.strokes;
- const result=[];
+ const result=[],colored=s.text_ranges?.some(r=>r.fill),top=paints(s,'fill').find(p=>p.visible&&p.opacity>0);
  if(s.kind==='image')result.push({...base,id:`${s.id}-image`,appearance:{...base.appearance,stroke_enabled:false,gradient:null,fill_opacity:a.image_opacity??a.fill_opacity??1}});
  for(const channel of ['fill','stroke'])for(const p of [...paints(s,channel)].reverse())if(p.visible&&p.opacity>0){
-  result.push({...base,id:`${s.id}-${channel}-${p.id}`,kind:s.kind==='image'?'rectangle':s.kind,fill:channel==='fill'?p.color:s.fill,appearance:{...base.appearance,fill_enabled:channel==='fill',stroke_enabled:channel==='stroke',fill_opacity:channel==='fill'?p.opacity:1,stroke_opacity:channel==='stroke'?p.opacity:1,gradient:channel==='fill'?p.gradient:null,stroke_gradient:channel==='stroke'?p.gradient:null,stroke_color:channel==='stroke'?p.color:a.stroke_color,[channel+'_texture']:p.media??p.shader??p.pattern,paint_blend_mode:p.blend_mode??'normal'}});
+  // Words with their own color are painted once, by the topmost fill.
+  const words=!colored||channel==='fill'&&p===top?{}:{text_ranges:channel==='stroke'?withoutFill(s.text_ranges):s.text_ranges.map(r=>r.fill?{...r,fill:'none'}:r)};
+  result.push({...base,...words,id:`${s.id}-${channel}-${p.id}`,kind:s.kind==='image'?'rectangle':s.kind,fill:channel==='fill'?p.color:s.fill,appearance:{...base.appearance,fill_enabled:channel==='fill',stroke_enabled:channel==='stroke',fill_opacity:channel==='fill'?p.opacity:1,stroke_opacity:channel==='stroke'?p.opacity:1,gradient:channel==='fill'?p.gradient:null,stroke_gradient:channel==='stroke'?p.gradient:null,stroke_color:channel==='stroke'?p.color:a.stroke_color,[channel+'_texture']:p.media??p.shader??p.pattern,paint_blend_mode:p.blend_mode??'normal'}});
  }return result;
 }
 
 export function paintBindingPath(s,channel,id){return s.appearance?.[paintKey(channel)]?`appearance.${paintKey(channel)}.${id}.color`:channel==='fill'?'fill':'appearance.stroke_color';}
 export function paintBinding(s,channel,id){const path=paintBindingPath(s,channel,id);return {path,variable:s.variable_bindings?.[path]};}
 
+// The layer's fill when it is one plain color. Bound colors are left out: words
+// given today's value should keep it when the variable changes.
+export function plainFill(s){
+ const stack=paints(s,'fill');return stack.length===1&&stack[0].visible&&paintMode(stack[0])==='solid'&&!paintBinding(s,'fill',stack[0].id).variable?stack[0].color.toLowerCase():undefined;
+}
+export function withSolidFill(s,color){
+ const next=paints(s,'fill').length?s:addPaint(s,'fill'),id=paints(next,'fill')[0].id,result=updatePaint(next,'fill',id,{...clearPaintTypes,color,visible:true});
+ if(result.fill_style)result.fill_style=0;
+ if(result.variable_bindings){result.variable_bindings={...result.variable_bindings};delete result.variable_bindings[paintBindingPath(result,'fill',id)];}
+ return result;
+}
 export const paintMode=p=>p?.media?.kind??(p?.pattern?'pattern':p?.shader?'shader':p?.gradient?'gradient':'solid');
 export const clearPaintTypes={gradient:null,media:null,pattern:null,shader:null};

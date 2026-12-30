@@ -71,7 +71,7 @@ Save a local `.fig` copy of a design archive, then use **Import design** on the 
 - **Vectors**: `vectorCommands` decodes `fillGeometry` command blobs; open, unfilled paths fall back to `networkPaths` (decoding `vectorNetworkBlob`, ≤4096 vertices/segments). Compound or Boolean results become a transparent container frame with one editable `pen` child per sub-path ("Compound vectors were split…").
 - **Paints**: up to 64 fills/strokes (`paints()`), solid and linear/radial gradients (≤16 stops; unsupported geometry → solid), blend modes, opacity. `IMAGE` paints become native image paints (`media`), deduplicated by hash; `prepareImage` in the worker decodes with `createImageBitmap`, rejects >64 megapixels, re-encodes to WebP (quality 0.85) when larger than 2048 px or 1.5 MB, and rejects results over 1.5 MB.
 - **Effects**: drop/inner shadows (max eight), layer/background blur (multiple blurs merged).
-- **Text**: base font family, size (1–512), weight from style name, alignment (justified → left), line height, letter spacing (px or %), case, text sizing. Mixed runs and italics use the base style. Text over 10 KB is fatal for that file.
+- **Text**: base font family, size (1–512), weight from style name, alignment (justified → left), line height, letter spacing (px or %), case, text sizing. Mixed runs keep font, size, weight, italic, underline, strikethrough and one solid color; other mixed settings use the base style and are reported. Text over 10 KB is fatal for that file.
 - **Auto layout**: `stackMode` `HORIZONTAL`/`VERTICAL` maps to `auto_layout` (`stackSpacing`, per-side padding, `stackPrimaryAlignItems`/`stackCounterAlignItems`, `RESIZE_TO_FIT` → hug); `stackPositioning: ABSOLUTE` → `layout_item.absolute`. Other layout modes keep fixed positions with a warning.
 - **Components**: main components become component masters; instances are expanded from their source into editable, **detached** layers with supported overrides applied. Missing sources produce a warning.
 - **Library data** ([library-data.js](../../web/figma/library-data.js)): `importVariables` creates variable collections (≤32 modes) and color/number/string/boolean variables with aliases (cycles and unavailable aliases warn); color, effect and text styles become `color_styles`, `effect_styles`, `text_styles`; `importVariantSets` rebuilds `component_sets`. The report includes `variables`, `styles` and `variantSets` counts.
@@ -169,7 +169,7 @@ Run `npm run build:editor` before `node --test tests/figma-import.test.mjs tests
 
 - Only `.fig` archives; no `.jam`, `.deck`, URLs or REST JSON; no .fig export.
 - The `.fig` format is proprietary and may change; fixtures cover archive versions 101 and 106.
-- Mixed text runs, compound-path holes, masks, skew/reflection, image crops/filters, grid auto layout, layout guides, prototypes and exposed text/boolean/instance-swap component properties are lost or approximated.
+- Mixed line height, letter spacing, case and gradients within text, compound-path holes, masks, skew/reflection, image crops/filters, grid auto layout, layout guides, prototypes and exposed text/boolean/instance-swap component properties are lost or approximated.
 - SVG: no text, images, CSS `<style>`, masks, clip paths, filters, nested `<svg>`, even-odd/compound fills or repeating gradients.
 
 ## Related pages

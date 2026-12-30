@@ -4,7 +4,7 @@
 use super::*;
 
 /// Overrides for the text between `start` and `end`, in UTF-16 code units.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TextRange {
     pub start: u32,
     pub end: u32,
@@ -15,6 +15,48 @@ pub struct TextRange {
     /// `none`, `underline` or `strikethrough`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decoration: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// A solid `#rrggbb` color painted instead of the layer's fill, at the
+    /// layer's fill opacity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+}
+
+fn hex_color(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl TextRange {
+    fn is_plain(&self) -> bool {
+        *self
+            == TextRange {
+                start: self.start,
+                end: self.end,
+                ..Default::default()
+            }
+    }
+}
+/// A text style replaces every word's font settings but not its color.
+pub fn keep_colors(ranges: &mut Vec<TextRange>) {
+    for r in ranges.iter_mut() {
+        *r = TextRange {
+            start: r.start,
+            end: r.end,
+            fill: r.fill.take(),
+            ..Default::default()
+        };
+    }
+    ranges.retain(|r| !r.is_plain());
+}
+/// A color style replaces every word's color but not its font settings.
+pub fn drop_colors(ranges: &mut Vec<TextRange>) {
+    for r in ranges.iter_mut() {
+        r.fill = None;
+    }
+    ranges.retain(|r| !r.is_plain());
 }
 
 pub fn validate(shape: &Shape) -> Result<(), String> {
@@ -29,6 +71,11 @@ pub fn validate(shape: &Shape) -> Result<(), String> {
         if r.start < end
             || r.end <= r.start
             || r.font_weight.is_some_and(|w| !(100..=900).contains(&w))
+            || r.font_size.is_some_and(|v| !(1.0..=512.0).contains(&v))
+            || r.font_family
+                .as_deref()
+                .is_some_and(|f| !text_styles::valid_font_family(f))
+            || r.fill.as_deref().is_some_and(|c| !hex_color(c))
             || r.decoration
                 .as_deref()
                 .is_some_and(|d| !["none", "underline", "strikethrough"].contains(&d))
@@ -183,11 +230,33 @@ mod tests {
             serde_json::json!([{"start":0,"end":2},{"start":1,"end":3}]),
             serde_json::json!([{"start":0,"end":2,"font_weight":50}]),
             serde_json::json!([{"start":0,"end":2,"decoration":"wavy"}]),
+            serde_json::json!([{"start":0,"end":2,"font_size":0}]),
+            serde_json::json!([{"start":0,"end":2,"font_family":"A\";}"}]),
+            serde_json::json!([{"start":0,"end":2,"fill":"red"}]),
+            serde_json::json!([{"start":0,"end":2,"fill":"#é1234"}]),
         ] {
             let mut value = serde_json::to_value(shape(&e, id)).unwrap();
             value["text_ranges"] = bad;
             assert!(e.update(&value.to_string()).is_err());
         }
+    }
+
+    #[test]
+    fn styles_replace_only_what_they_set() {
+        let words: Vec<TextRange> = serde_json::from_value(serde_json::json!([
+            {"start":0,"end":2,"font_size":40,"fill":"#ff0000"},
+            {"start":2,"end":3,"italic":true}
+        ]))
+        .unwrap();
+        let mut colors = words.clone();
+        keep_colors(&mut colors);
+        assert_eq!(colors.len(), 1);
+        assert_eq!(colors[0].fill.as_deref(), Some("#ff0000"));
+        assert_eq!(colors[0].font_size, None);
+        let mut fonts = words;
+        drop_colors(&mut fonts);
+        assert_eq!(fonts.len(), 2);
+        assert!(fonts.iter().all(|r| r.fill.is_none()));
     }
 
     #[test]

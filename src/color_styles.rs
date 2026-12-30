@@ -221,6 +221,9 @@ impl Editor {
                 shape.fill_style = style_id;
             }
             if let Some(style) = &style {
+                if !stroke {
+                    text_ranges::drop_colors(&mut shape.text_ranges);
+                }
                 apply(shape, style, stroke);
             }
             components::record_overrides(&old, shape)?;
