@@ -52,6 +52,9 @@ import {installNativePinch} from './native-pinch.js';
 import {installTooltips} from './tooltips.js';
 import {installCollapsibleInspector} from './collapsible-inspector.js';
 import {maskTypes} from './masks.js';
+import {transformActions,runTransform,transformShortcut,outlineShortcut,canOutline} from './transform-actions.js';
+import {flipCanvas} from './flip.js';
+import {dragScene} from './drag-copy.js';
 import {booleanOperations,booleanShortcut,canCombine,paintsNothing} from './boolean.js';
 import {worldPoint,localPoint,rotateFromDrag,rotateToAngle,worldShape,sceneToWorld,shapeToLocal} from './rotation.js';
 import {projectFile} from './project-file.js';
@@ -337,6 +340,9 @@ function refresh(save = true) {
 function update(shape) { safe(() => { editor.update(JSON.stringify(reconcilePaints(shape,doc.shapes.find(s=>s.id===shape.id)))); refresh(); }); }
 function updateMany(shapes) { safe(() => { editor.update_many(JSON.stringify(shapes.map(s=>reconcilePaints(s,doc.shapes.find(old=>old.id===s.id))))); refresh(); }); }
 function combineSelection(operation){safe(()=>{if(!selectedIds.size)return;setSelection([operation==='flatten'?editor.flatten_shapes(selectionJson()):editor.combine_shapes(selectionJson(),operation)]);refresh();});}
+function transformSelection(id){safe(()=>{if(!selectedIds.size)return;if(!canvasEditable()){toast('Unlock the selection first');return;}runTransform(editor,selectionJson(),id);refresh();});}
+function outlineSelection(){safe(()=>{if(!selectedIds.size)return;setSelection(JSON.parse(editor.outline_strokes(selectionJson())));refresh();});}
+const outlinable=()=>canOutline(selectionShapes(),pageShapes());
 function toggleMask(){safe(()=>{if(!selectedIds.size)return;setSelection([editor.toggle_mask(selectionJson())]);refresh();});}
 const selectionIsMask=(shapes=selectionShapes())=>shapes.length>0&&shapes.every(s=>s.mask);
 const maskLabel=()=>selectionIsMask()?'Remove mask':'Use as mask';
@@ -440,6 +446,8 @@ function selectionActions(){
     {label:'Frame selection',shortcut:'Ctrl/⌘ Alt G',run:frameSelection},
     ...(maskable()?[{label:maskLabel(),shortcut:'Ctrl ⌘ M',enabled:canvasEditable(),run:toggleMask}]:[]),
     ...booleanActions().filter(a=>a.enabled&&(a.label==='Flatten'||shapes.length>1||shape?.boolean)),
+    {label:'Outline stroke',shortcut:'Ctrl/⌘ Alt O',visible:outlinable(),enabled:canvasEditable(),run:outlineSelection},
+    ...transformActions.map(a=>({label:a.label,shortcut:a.shortcut,enabled:canvasEditable(),run:()=>transformSelection(a.id)})),
     button('add-auto-layout','Add Flex Layout','Shift A'),
     {label:'Remove layout',visible:!!shape?.auto_layout,run:()=>update({...shape,auto_layout:null})},
     button('group-layers','Group selection','Ctrl/⌘ G'),
@@ -919,10 +927,11 @@ function drawShape(shape, target=ctx) {
   if (shape.hidden||paintsNothing(shape)||editorRole(shape)) return;
   ctx.save();
   if(shape.rotation){ctx.translate(shape.x,shape.y);ctx.rotate(-shape.rotation*Math.PI/180);ctx.translate(-shape.x,-shape.y);}
+  if(shape.kind==='text')flipCanvas(ctx,shape);
   ctx.fillStyle = a.fill_enabled&&shape.kind!=='image'?canvasFill(ctx,shape):shape.fill;ctx.strokeStyle=a.stroke_enabled?canvasFill(ctx,shape,'stroke'):a.stroke_color;ctx.lineWidth=shape.stroke_width??2;ctx.lineCap=a.stroke_cap??'round';ctx.lineJoin=a.stroke_join??'round';ctx.miterLimit=a.stroke_miter_limit??10;ctx.setLineDash(a.stroke_dash??[]);ctx.lineDashOffset=a.stroke_dash_offset??0;
   const outline=new Path2D();if(shape.kind==='ellipse')outline.ellipse(shape.x+shape.width/2,shape.y+shape.height/2,shape.width/2,shape.height/2,0,0,Math.PI*2);else outline.roundRect(shape.x,shape.y,shape.width,shape.height,radii(shape));
   ctx.save();if(shape.kind==='image')ctx.clip(outline);
-  if(shape.kind==='image'&&shape.image){const entry=rasterEntry(shape.image.data_url);if(entry.ready){const p=imageLayout(shape);fill(()=>ctx.drawImage(entry.bitmap,p.sx,p.sy,p.sw,p.sh,p.dx,p.dy,p.dw,p.dh));}else{ctx.fillStyle='#e5e7eb';fill(()=>ctx.fillRect(shape.x,shape.y,shape.width,shape.height));}}
+  if(shape.kind==='image'&&shape.image){const entry=rasterEntry(shape.image.data_url);if(entry.ready){const p=imageLayout(shape);ctx.save();flipCanvas(ctx,shape);fill(()=>ctx.drawImage(entry.bitmap,p.sx,p.sy,p.sw,p.sh,p.dx,p.dy,p.dw,p.dh));ctx.restore();}else{ctx.fillStyle='#e5e7eb';fill(()=>ctx.fillRect(shape.x,shape.y,shape.width,shape.height));}}
   else if (shape.points?.length) { const path = new Path2D(vectorPath(shape)); if(a.fill_enabled)fill(()=>ctx.fill(path));if(a.stroke_enabled)stroke(()=>shape.closed?drawAlignedStroke(ctx,shape,{stroke:c=>c.stroke(path),fill:c=>c.fill(path)}):drawVectorStroke(ctx,shape,path)); }
   else if (shape.kind === 'text') {
     const layout = textLayout(shape),glyphs=(c,kind)=>{if(shape.editor_meta?.text_path){c.save();c.font=fontCss(layout.style);c.textBaseline='alphabetic';c.textAlign='center';for(const glyph of pathGlyphs(shape,text=>c.measureText(text).width)){c.save();c.translate(glyph.x,glyph.y);c.rotate(glyph.angle);c[kind+'Text'](glyph.text,0,0);c.restore();}c.restore();return;}c.save();c.beginPath();c.rect(shape.x,shape.y,shape.width,shape.height);c.clip();c.font=fontCss(layout.style);c.letterSpacing=letterSpacing(layout.style)+'px';c.textBaseline='alphabetic';c.textAlign=layout.style.align;for(const line of layout.lines)c[kind+'Text'](line.text,line.x,line.y+layout.baseline);c.restore();};
@@ -982,7 +991,8 @@ function draw() {
   const previews = gesture?.previews || (gesture?.preview ? [gesture.preview] : []);
   let scene=pageShapes().map(shape=>commitPaintEdit(previews.find(s=>s.id===shape.id)||shape));
   if(['resize','rotate'].includes(gesture?.type)&&['frame','group','text'].includes(gesture.original.kind)){try{const gridId=isNamedAreaLayer(gesture.original)?gesture.original.parent_id:gesture.original.auto_layout?.direction==='grid'?gesture.original.id:null;const result=gridId?JSON.parse(editor.preview_layout_update(JSON.stringify(previews),gridId)):{document:JSON.parse(editor.preview_update_many(JSON.stringify(previews))),grid:null};scene=result.document.shapes.filter(s=>s.page_id===doc.active_page);gesture.grid=result.grid;gesture.gridParentId=gridId;}catch{scene=pageShapes();}}
-  if(['layout-spacing','grid-span','grid-area','move'].includes(gesture?.type)&&gesture.scene)scene=gesture.scene;
+  if(gesture?.type==='move'&&gesture.copy)scene=dragScene(pageShapes(),scene,previews);
+  else if(['layout-spacing','grid-span','grid-area','move'].includes(gesture?.type)&&gesture.scene)scene=gesture.scene;
   if(textEditing)scene=textEditing.document.shapes.filter(s=>s.page_id===doc.active_page);
   if(gridPickerPreview)scene=gridPickerPreview.scene;
   if(layoutCssPreview&&layoutCssEditor?.isOpen())scene=layoutCssPreview;
@@ -1148,7 +1158,7 @@ function setTool(value) {
   renderProperties();
   draw();
   canvas.style.cursor = tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
-  $('hint').textContent = tool === 'select'&&prototypeConnections ? 'Drag the blue handle to connect frames · Click a connection to edit it · Escape cancels a drag' : tool === 'select' ? 'Drag to snap to objects and grid · Alt or Control bypasses snapping · Shift locks an axis' : tool === 'text-path' ? 'Click a vector or shape to add text along its path' : tool === 'comment' ? 'Click to add a comment' : tool === 'section' ? 'Drag to create a section' : tool === 'slice' ? 'Drag an export region' : tool === 'hand' ? 'Drag to pan the canvas' : tool === 'scale' ? 'Drag from the lower-right of your selection to scale · Shift snaps to 10% steps' : tool === 'pen' ? 'Click for corners · Drag for curves · Click first point to close · Enter to finish' : tool === 'pencil' ? 'Drag to draw freehand · Smoothing preserves sharp corners · Escape to cancel' : 'Drag to draw · Shift to constrain · Alt to draw from center';
+  $('hint').textContent = tool === 'select'&&prototypeConnections ? 'Drag the blue handle to connect frames · Click a connection to edit it · Escape cancels a drag' : tool === 'select' ? 'Drag to snap to objects and grid · Alt drags a copy · Control bypasses snapping · Shift locks an axis' : tool === 'text-path' ? 'Click a vector or shape to add text along its path' : tool === 'comment' ? 'Click to add a comment' : tool === 'section' ? 'Drag to create a section' : tool === 'slice' ? 'Drag an export region' : tool === 'hand' ? 'Drag to pan the canvas' : tool === 'scale' ? 'Drag from the lower-right of your selection to scale · Shift snaps to 10% steps' : tool === 'pen' ? 'Click for corners · Drag for curves · Click first point to close · Enter to finish' : tool === 'pencil' ? 'Drag to draw freehand · Smoothing preserves sharp corners · Escape to cancel' : 'Drag to draw · Shift to constrain · Alt to draw from center';
 }
 function download(name, body, type) { const url = URL.createObjectURL(new Blob([body], { type })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 function pasteLayerText(text,overSelection=false,replace=false,frames=false){
@@ -1343,6 +1353,7 @@ function bind() {
   commands.push({label:'Remove layout',category:'Layout',shortcut:'Alt Shift A',enabled:()=>selectionShapes().some(s=>s.auto_layout),unavailable:'Select a Flex Layout or Grid Layout frame',run:removeAutoLayout});
   commands.push({label:'Use as mask / remove mask',category:'Layers',shortcut:'Ctrl ⌘ M',enabled:maskable,unavailable:'Select layers outside a Boolean layer',run:toggleMask});
   for(const [id,label,key] of [...booleanOperations.map(([id,label,key])=>[id,label+' selection',key]),['flatten','Flatten','F']])commands.push({label,category:'Layers',shortcut:'Alt Shift '+key,enabled:()=>canCombine(selectionShapes()),unavailable:'Select shapes or vectors',run:()=>combineSelection(id)});
+  commands.push({label:'Outline stroke',category:'Layers',shortcut:'Ctrl/⌘ Alt O',enabled:outlinable,unavailable:'Select a shape or vector with a stroke',run:outlineSelection},...transformActions.map(a=>({label:a.label,category:'Layers',shortcut:a.shortcut??'',enabled:()=>selectedIds.size>0,unavailable:'Select layers',run:()=>transformSelection(a.id)})));
   commands.push({label:'Frame selection',category:'Layout',shortcut:'Ctrl/⌘ Alt G',enabled:()=>selectedIds.size>0,unavailable:'Select sibling layers',run:frameSelection});
   commands.push(...[['front','Bring to front',']'],['back','Send to back','['],['forward','Bring forward','Ctrl/⌘ ]'],['backward','Send backward','Ctrl/⌘ [']].map(([direction,label,shortcut])=>({label,shortcut,category:'Layers',enabled:()=>selectedIds.size>0,unavailable:'Select layers',run:()=>arrangeSelection(direction)})));
   const showIconLibrary=installIconLibrary({insert:(svg,name)=>safe(()=>placeSvg(parseSvg(svg,name))),notify:toast});
@@ -1815,10 +1826,11 @@ function bind() {
       let dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
       if (event.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       gesture.snapLines=[];
-      if(snapping.enabled&&!event.altKey&&!event.ctrlKey){const roots=gesture.originals.filter(s=>selectedIds.has(s.id)),box=bounds(roots),excluded=new Set(gesture.originals.map(s=>s.id));if(box){const axes=event.shiftKey?(Math.abs(dx)>Math.abs(dy)?{x:true,y:false}:{x:false,y:true}):{x:true,y:true};const result=snapMovement(pageShapes(),{...box,x:box.x+dx,y:box.y+dy},excluded,zoom,snapping,axes,guidesVisible);dx+=result.dx;dy+=result.dy;gesture.snapLines=result.lines;}}
+      gesture.copy=event.altKey;
+      if(snapping.enabled&&!event.ctrlKey){const roots=gesture.originals.filter(s=>selectedIds.has(s.id)),box=bounds(roots),excluded=new Set(gesture.copy?[]:gesture.originals.map(s=>s.id));if(box){const axes=event.shiftKey?(Math.abs(dx)>Math.abs(dy)?{x:true,y:false}:{x:false,y:true}):{x:true,y:true};const result=snapMovement(pageShapes(),{...box,x:box.x+dx,y:box.y+dy},excluded,zoom,snapping,axes,guidesVisible);dx+=result.dx;dy+=result.dy;gesture.snapLines=result.lines;}}
       gesture.previews = gesture.originals.map(s => ({...s,x:s.x+dx,y:s.y+dy}));
       gesture.stackDrop=gridStackDrop(gesture.targets??pageShapes(),p,gesture.originals.map(s=>s.id),gridPlan);
-      if(gesture.stackDrop){
+      if(gesture.stackDrop&&!gesture.copy){
         const target=gesture.stackDrop,key=JSON.stringify([target.grid,target.parent,target.before,target.cell.column,target.cell.row]);
         if(gesture.stackPreviewKey!==key){
           try{const ids=selectionRoots(gesture.originals,gesture.originals.map(s=>s.id));
@@ -1865,7 +1877,7 @@ function bind() {
       if(!g.moved){if(g.collapse){selectGridTracks(g.frame,selectTrack(null,g.axis,g.index));renderProperties();}draw();return;}
       safe(()=>{moveGridTracks(g.frame,{axis:g.axis,indices:g.indices,anchor:g.index},g.before);});draw();return;
     }
-    const preview = gesture?.preview, previews = gesture?.previews,type=gesture?.type,dropTargets=gesture?.targets,stackDrop=gesture?.stackDrop;
+    const preview = gesture?.preview, previews = gesture?.previews,type=gesture?.type,dropTargets=gesture?.targets,stackDrop=gesture?.stackDrop,copy=type==='move'&&event.altKey;
     const parent=type==='move'&&previews?dropParent(gesture.targets??pageShapes(),previews,[...selectedIds]):null;
     const moved=type==='move'&&previews?.some(s=>{const old=pageShapes().find(o=>o.id===s.id);return old&&(old.x!==s.x||old.y!==s.y);});
     gesture = null;
@@ -1873,6 +1885,15 @@ function bind() {
     const moveRoots=type==='move'&&previews?new Set(selectionRoots(previews,previews.map(s=>s.id))):null;
     const moves=moveRoots?previews.filter(s=>moveRoots.has(s.id)):previews;
     const enclosing=moves?.some(s=>s.kind==='frame'&&!s.component&&!s.layout_item?.grid_container&&!editorRole(s));
+    // Alt leaves the originals in place and drops a copy, in one undo step.
+    if(copy&&!moved){draw();return;}
+    if(copy) {safe(()=>{
+      const measured=dropTargets?.find(s=>s.id===parent),target=parent?pageShapes().find(s=>s.id===parent):null,plan=target?.auto_layout?.direction==='grid'?gridPlan(measured??transformGeometry(target)):null;
+      const drop=stackDrop?stackDrop.parent?{parent:stackDrop.parent,before:stackDrop.before}:{parent:stackDrop.grid,cells:moves.map(s=>[s.id,stackDrop.cell.column,stackDrop.cell.row])}
+        :plan?{parent,cells:moves.map(s=>{const c=gridCellAt(measured??transformGeometry(target),plan,{x:s.x+s.width/2,y:s.y+s.height/2});return c?[s.id,c.column,c.row]:null;}).filter(Boolean)}
+        :{parent};
+      setSelection(JSON.parse(editor.duplicate_move(JSON.stringify(moves),JSON.stringify(drop))));refresh();
+    });return;}
     if(moved&&stackDrop) safe(()=>{if(stackDrop.parent)editor.move_into_before(JSON.stringify(moves.map(s=>s.id)),stackDrop.parent,stackDrop.before);else editor.move_into_cells(JSON.stringify(moves),stackDrop.grid,JSON.stringify(moves.map(s=>[s.id,stackDrop.cell.column,stackDrop.cell.row])));refresh();});
     else if(moved&&parent!==null) safe(()=>{const frame=pageShapes().find(s=>s.id===parent);if(frame?.auto_layout?.direction==='grid'){const measured=dropTargets?.find(s=>s.id===parent)??transformGeometry(frame),plan=gridPlan(measured),cells=moves.map(s=>{const c=gridCellAt(measured,plan,{x:s.x+s.width/2,y:s.y+s.height/2});return c?[s.id,c.column,c.row]:null;}).filter(Boolean);editor.move_into_cells(JSON.stringify(moves),parent,JSON.stringify(cells));}else if(enclosing)editor.move_and_enclose(JSON.stringify(moves),parent,true);else editor.move_into(JSON.stringify(moves),parent);refresh();});
     else if(moved&&enclosing) safe(()=>{editor.move_and_enclose(JSON.stringify(moves),0,false);refresh();});
@@ -1884,6 +1905,11 @@ function bind() {
     if(event.key!=='Escape'||!['move','grid-span','resize','prototype-link','grid-track-drag'].includes(gesture?.type))return;
     event.preventDefault();event.stopImmediatePropagation();
     cancelGesture();canvas.style.cursor='default';canvas.focus({preventScroll:true});
+  },{capture:true});
+  // Pressing or releasing Alt mid-drag switches between moving and copying.
+  for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+    if(event.key!=='Alt'||gesture?.type!=='move'||!gesture.previews)return;
+    event.preventDefault();gesture.copy=type==='keydown';draw();
   },{capture:true});
   canvas.onpointercancel = cancelGesture;
   canvas.onlostpointercapture = () => { if (gesture) cancelGesture(); };
@@ -2005,6 +2031,8 @@ function bind() {
     if(editingPath&&activeNode>=0&&!mod&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();const s=current(),nodes=anchors(s),a=nodes[activeNode],amount=event.shiftKey?10:1,dx=event.key==='ArrowLeft'?-amount:event.key==='ArrowRight'?amount:0,dy=event.key==='ArrowUp'?-amount:event.key==='ArrowDown'?amount:0;a.x+=dx;a.y+=dy;a.in.x+=dx;a.in.y+=dy;a.out.x+=dx;a.out.y+=dy;update(reshape(s,nodes));return;}
     if(!mod&&event.shiftKey&&key==='g'){event.preventDefault();guidesVisible=!guidesVisible;renderProperties();draw();toast(guidesVisible?'Layout guides shown':'Layout guides hidden');return;}
     if(event.code==='KeyM'&&event.ctrlKey&&(event.metaKey||event.altKey)&&!event.shiftKey&&selectedIds.size){event.preventDefault();if(!canvasEditable())toast('Unlock the selection first');else if(maskable())toggleMask();return;}
+    const turn=transformShortcut(event);if(turn&&selectedIds.size){event.preventDefault();transformSelection(turn);return;}
+    if(outlineShortcut(event)){event.preventDefault();if(!canvasEditable())toast('Unlock the selection first');else if(outlinable())outlineSelection();else toast('Select a shape or vector with a stroke');return;}
     const combine=booleanShortcut(event);if(combine&&selectedIds.size){event.preventDefault();if(canvasEditable())combineSelection(combine);else toast('Unlock the selection first');return;}
     if(!mod&&event.altKey&&event.shiftKey&&key==='a'){event.preventDefault();removeAutoLayout();return;}
     if(!mod&&!event.altKey&&event.shiftKey&&key==='a'&&selectedIds.size){event.preventDefault();$('add-auto-layout').click();return;}
@@ -2086,7 +2114,7 @@ try {
   if(stored&&!recoveryBlocked)local.adopt(editor.snapshot());
   updateRecovery=localRecovery({session:local,host:editorDOM.querySelector('.left-footer'),download:downloadLocalCopy,load:loadDesign,report:toast});
   if(requestedProject?.kind!=='cloud'&&!recoveryBlocked)try{const recovery=local.recovery();if(recovery){editor.load(recovery.body);editor.clear_history();local.restore(recovery);toast('Recovered unsaved local changes');}}catch(error){recoveryBlocked=true;toast(error.message);}
-  updateInspectorLayout=installInspectorLayout();installBooleanMenu();installMaskControls();updateToolbelt=installToolbelt({action:key=>{if(key==='code'){setTool('select');development.activate('development');}else if(key==='media')$('place-image').click();else{development.activate('design');setTool('spec');}},modeChanged:mode=>{setTool(mode==='draw'?'pencil':'select');development?.activate(mode==='dev'?'inspect':mode==='motion'?'motion':'design');motionTools?.mode(mode==='motion');}});updateAutoLayoutInspector=installAutoLayoutInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateLayoutSizing=installLayoutSizing({selection:selectionShapes,all:pageShapes,change:updateMany});updateVariables=installVariables({document:()=>doc,current,change:update,history:action=>{editor[action]();refresh();},save:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();}),pageMode:(id,collection,mode)=>safe(()=>{editor.set_page_variable_mode(id,collection,mode);refresh();}),mode:(id,collection,mode)=>safe(()=>{editor.set_variable_mode(id,collection,mode);refresh();})});updateCompactInspector=installCompactInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateContextualActions=installContextualActions({current,change:update,shapes:pageShapes});updateRectangleInspector=installRectangleInspector({current,change:update});updatePaintPopovers=installPaintPopovers({current,change:update,document:()=>doc,colorStyles:{read:()=>doc.color_styles??[],edit:(...args)=>colorStyleControls.edit(...args),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();})},saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});installLayerDrop($('layers'),(id,target,position,ids,copy)=>safe(()=>{if(copy){setSelection(JSON.parse(editor.duplicate_drop_layers(JSON.stringify(ids),target,position)));}else{editor.drop_layers(JSON.stringify(ids),target,position);setSelection(ids);}refresh();}),{onDestinationChange:id=>{layerDragDestination=id;scheduleViewportDraw();},destinationParent:(target,position)=>layerDropParent(pageShapes(),target,position),destinationName:(target,position)=>layerDropDestination(pageShapes(),target,position,activePage()?.name??'Page'),project:(target,position,deltaX,ids)=>projectLayerDrop(pageShapes(),target,position,deltaX,ids),dropReason:(ids,target,position,copy)=>layerDropReason(pageShapes(),ids,target,position,copy),canDrop:(ids,target,position,copy)=>layerDropAllowed(pageShapes(),ids,target,position,copy),selection:()=>[...selectedIds],previewLayers:ids=>pageShapes().reverse().filter(s=>ids.includes(s.id)).map(s=>({name:s.name,icon:icon(componentLabelType(s)?(componentLabelType(s)==='master'?'component':'instance'):s.auto_layout?.direction?'layout-'+s.auto_layout.direction:s.kind)})),collapse:row=>row.dispatchEvent(new Event('layer-drag-collapse')),expand:row=>row.dispatchEvent(new Event('layer-drag-expand'))});bind(); updateFigmaInspector=installFigmaInspector({current,change:update});
+  updateInspectorLayout=installInspectorLayout();installBooleanMenu();installMaskControls();updateToolbelt=installToolbelt({action:key=>{if(key==='code'){setTool('select');development.activate('development');}else if(key==='media')$('place-image').click();else{development.activate('design');setTool('spec');}},modeChanged:mode=>{setTool(mode==='draw'?'pencil':'select');development?.activate(mode==='dev'?'inspect':mode==='motion'?'motion':'design');motionTools?.mode(mode==='motion');}});updateAutoLayoutInspector=installAutoLayoutInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateLayoutSizing=installLayoutSizing({selection:selectionShapes,all:pageShapes,change:updateMany});updateVariables=installVariables({document:()=>doc,current,change:update,history:action=>{editor[action]();refresh();},save:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();}),pageMode:(id,collection,mode)=>safe(()=>{editor.set_page_variable_mode(id,collection,mode);refresh();}),mode:(id,collection,mode)=>safe(()=>{editor.set_variable_mode(id,collection,mode);refresh();})});updateCompactInspector=installCompactInspector(current,update,{document:()=>doc,bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});updateContextualActions=installContextualActions({current,change:update,shapes:pageShapes});updateRectangleInspector=installRectangleInspector({transform:transformSelection,current,change:update});updatePaintPopovers=installPaintPopovers({current,change:update,document:()=>doc,colorStyles:{read:()=>doc.color_styles??[],edit:(...args)=>colorStyleControls.edit(...args),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();})},saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();},bind:(id,path,variable)=>safe(()=>{editor.bind_variable(id,path,variable);refresh();})});installLayerDrop($('layers'),(id,target,position,ids,copy)=>safe(()=>{if(copy){setSelection(JSON.parse(editor.duplicate_drop_layers(JSON.stringify(ids),target,position)));}else{editor.drop_layers(JSON.stringify(ids),target,position);setSelection(ids);}refresh();}),{onDestinationChange:id=>{layerDragDestination=id;scheduleViewportDraw();},destinationParent:(target,position)=>layerDropParent(pageShapes(),target,position),destinationName:(target,position)=>layerDropDestination(pageShapes(),target,position,activePage()?.name??'Page'),project:(target,position,deltaX,ids)=>projectLayerDrop(pageShapes(),target,position,deltaX,ids),dropReason:(ids,target,position,copy)=>layerDropReason(pageShapes(),ids,target,position,copy),canDrop:(ids,target,position,copy)=>layerDropAllowed(pageShapes(),ids,target,position,copy),selection:()=>[...selectedIds],previewLayers:ids=>pageShapes().reverse().filter(s=>ids.includes(s.id)).map(s=>({name:s.name,icon:icon(componentLabelType(s)?(componentLabelType(s)==='master'?'component':'instance'):s.auto_layout?.direction?'layout-'+s.auto_layout.direction:s.kind)})),collapse:row=>row.dispatchEvent(new Event('layer-drag-collapse')),expand:row=>row.dispatchEvent(new Event('layer-drag-expand'))});bind(); updateFigmaInspector=installFigmaInspector({current,change:update});
   updateTextStyles=installTextStyleControls({current,change:update,document:()=>doc,save:(style,layer)=>safe(()=>{const id=editor.save_text_style(JSON.stringify(style),layer);refresh();return id;}),apply:id=>safe(()=>{editor.apply_text_style(selectionJson(),id);refresh();}),remove:id=>safe(()=>{editor.remove_text_style(id);refresh();})});
   colorStyleControls=installColorStyleControls({textLayout,current,document:()=>doc,save:(style,layer,stroke)=>saveDocumentStyle('color',style,layer,stroke),apply:(id,channel)=>safe(()=>{editor.apply_color_style(selectionJson(),id,channel==='stroke');refresh();}),remove:id=>removeDocumentStyle('color',id),saveVariables:values=>{editor.save_variables(JSON.stringify(values));refresh();}});
   const effectHost=document.createElement('div'),effectHeading=document.createElement('div');effectHost.append(effectHeading);pageEffectStyles=createEffectStyleControls(effectHost,effectHeading,renderShadowControls);

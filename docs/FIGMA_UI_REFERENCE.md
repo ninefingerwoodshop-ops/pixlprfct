@@ -1653,3 +1653,21 @@ PixlPrfct follows this. Differences: a layer directly on the page cannot be a ma
 ungrouping a mask group on the page removes the mask, and layers inside a Boolean layer
 cannot be masks. The small arrow between a mask and its layers is not drawn. How Figma
 handles those page and Boolean cases was not checked.
+
+## Flip, rotate, Outline stroke and Alt-drag (live Figma, checked 2026-12-30)
+
+- Rotate 90° right, Flip horizontal and Flip vertical sit beside the Rotation field, for
+  one layer or several. They act on the selection as a whole, around the center of its box.
+- A flip mirrors everything, including text glyphs, a frame's children and an auto layout
+  frame's order. Figma keeps it as a transform, so a layer flipped horizontally reads 180°.
+- Outline stroke (Command Option O) on a filled shape leaves the fill under its own name
+  and adds "<name> (Stroke)" above it, with both selected. A line becomes one vector,
+  "<name> (Stroke)". The new vectors have a fill and no stroke.
+- Alt-drag could not be driven by the browser automation used for this check, so its
+  behavior is from general knowledge of Figma, not observed here.
+
+PixlPrfct follows this, with these differences: a flip is stored as mirrored geometry, so
+the Rotation field does not change to 180°; after Outline stroke the fill layer stays a
+rectangle or ellipse instead of becoming a vector; flipping a main component also flips its
+instances; and instances with contents, form controls, and grid or wrapping layouts cannot
+be flipped. A `.fig` import still ignores a flip stored in the file.

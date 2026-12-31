@@ -26,11 +26,12 @@ The beta promise is routine component-based screen work. These are the missing o
 partial tools a designer doing that work would reach for, most common first.
 
 **Priority 1: everyday tools**
-1. ~~**Boolean operations** (Union, Subtract, Intersect, Exclude) and **Flatten**.~~ Built 2026-12-22 on `feat/boolean-operations`; not yet merged. Text cannot be combined or flattened yet.
-2. ~~**Masks** (Use as mask).~~ Built 2026-12-22 on `feat/masks`; not yet merged to `main`.
-3. **Outline stroke**.
-4. **Alt-drag to duplicate on the canvas.** Today it only works in the Layers panel.
-5. **Flip and rotate 90°/180° for every layer type.** Today they're rectangles only.
+1. ~~**Boolean operations** (Union, Subtract, Intersect, Exclude) and **Flatten**.~~ Merged in #109 (2026-12-22). Text cannot be combined or flattened yet.
+2. ~~**Masks** (Use as mask).~~ Merged in #109 (2026-12-22).
+3. ~~**Outline stroke**.~~ Built 2026-12-30 on `feat/flip-rotate-altdrag-outline`; not yet merged. Text and frames are skipped.
+4. ~~**Alt-drag to duplicate on the canvas.**~~ Built 2026-12-30 on the same branch; not yet merged.
+5. ~~**Flip and rotate 90°/180° for every layer type.**~~ Built 2026-12-30 on the same branch; not yet merged. Flip is refused for
+   component instances with contents, form controls, and grid or wrapping layouts.
 6. **Rich text:** mixed styles in one text layer, underline, strikethrough,
    bulleted and numbered lists, links, justified alignment.
 7. **Find and replace** for text, plus Find next and previous.
@@ -70,8 +71,8 @@ partial tools a designer doing that work would reach for, most common first.
 - Plugins and widgets (see Out of scope).
 
 **Also found** (bugs or gaps in what exists, not missing tools):
-- The keyboard shortcuts dialog is out of date. It omits S, Shift S, C, Shift C,
-  Shift M, ⌘K, ⌘⌥K, ⌘⌥G, ⌘R, ⌘⇧H, `[`/`]`, Shift D, Shift G, ⌘⇧S and Alt Shift A.
+- ~~The keyboard shortcuts dialog is out of date.~~ The missing shortcuts were added
+  2026-12-30 on `feat/flip-rotate-altdrag-outline`; not yet merged.
 - The Undo and Redo toolbar buttons are hidden, so they're reachable only by
   shortcut or menu.
 - The Actions panel (⌘K) omits Section, Slice, Comment, Annotation, Measurement,
@@ -167,10 +168,10 @@ partial tools a designer doing that work would reach for, most common first.
 | Push changes to main component | Partial | Pushes text and style overrides |
 | Restore main component | Missing | |
 | Bring to front / forward, Send backward / to back | Has | |
-| Flip horizontal / vertical | Partial | Rectangles only |
-| Rotate 180°, 90° left / right | Partial | Rotate 90° on rectangles only |
+| Flip horizontal / vertical | Partial | Shift H / Shift V, for one layer or a selection. Refused for instances with contents, form controls, and grid or wrapping layouts (branch, 2026-12-30) |
+| Rotate 180°, 90° left / right | Has | Any layer or selection, around the shared center (branch, 2026-12-30) |
 | Flatten | Partial | Alt Shift F. Shapes and vectors, not text (branch, 2026-12-22) |
-| Outline stroke | Missing | |
+| Outline stroke | Partial | Ctrl/Cmd Alt O. Shapes, vectors, lines and arrows, also inside groups; not text or frames (branch, 2026-12-30) |
 | Boolean groups: Union, Subtract, Intersect, Exclude | Partial | Editable originals, selection-header menu, Alt Shift U/S/I/E. Text is refused; Figma imports still arrive as flattened paths (branch, 2026-12-22) |
 | Show/Hide, Lock/Unlock | Has | |
 | Hide other layers | Missing | |
@@ -220,7 +221,7 @@ partial tools a designer doing that work would reach for, most common first.
 
 | Figma section | Status | PixlPrfct notes |
 | --- | --- | --- |
-| Position: alignment, X/Y, rotation | Has | Flip limited to rectangles |
+| Position: alignment, X/Y, rotation | Has | |
 | Layout and auto layout, including grid | Has | Richer CSS grid controls |
 | Constraints | Has | |
 | Appearance: opacity, corner radius, blend mode | Has | 18 blend modes |

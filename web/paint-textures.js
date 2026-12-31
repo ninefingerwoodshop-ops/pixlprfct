@@ -1,4 +1,5 @@
 // Paint sources share the same SVG pattern in the canvas and CSS renderers.
+import {flipMatrix} from './flip.js';
 const imageCache=new Map();
 const encode=value=>`data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(value)))}`;
 export const emptyMedia=kind=>({kind,data_url:'',poster:'',width:1,height:1,mode:'fill',scale:1,offset_x:.5,offset_y:.5,rotation:0,filters:Array(7).fill(0)});
@@ -27,7 +28,7 @@ export function textureSvg(s,channel='fill'){
  }else{const src=p.kind==='video'?(p._frame??p.poster):p.data_url;if(src){const layout=mediaLayout(p,w,h),filter=paintFilter(p.filters);if(p.mode==='tile'){width=layout.width;height=layout.height;x+=p.offset_x*width;y+=p.offset_y*height;layout.x=layout.y=0;}
  content=`<defs><filter id="${id}-adjust" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="${filter.saturation}"/><feColorMatrix type="matrix" values="${filter.matrix.join(' ')}"/></filter></defs><g transform="rotate(${p.rotation} ${w/2} ${h/2})"><image x="${layout.x}" y="${layout.y}" width="${layout.width}" height="${layout.height}" preserveAspectRatio="none" href="${src}" filter="url(#${id}-adjust)"/></g>`;}}
  if(!content)content='<rect width="100%" height="100%" fill="#f3f3f3"/><defs><pattern id="'+id+'-empty" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#e5e5e5"/><rect x="8" y="8" width="8" height="8" fill="#e5e5e5"/></pattern></defs><rect width="100%" height="100%" fill="url(#'+id+'-empty)"/>';
- return `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${x}" y="${y}" width="${Math.max(.01,width)}" height="${Math.max(.01,height)}">${content}</pattern>`;
+ return `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${x}" y="${y}" width="${Math.max(.01,width)}" height="${Math.max(.01,height)}"${s.flip&&s.kind!=='text'?` patternTransform="matrix(${flipMatrix(s).join(' ')})"`:''}>${content}</pattern>`;
 }
 export function canvasTexture(ctx,s,channel){
  return canvasSvgPaint(ctx,s,textureSvg(s,channel),`${channel}-texture-${s.id}`);

@@ -4,6 +4,7 @@
 import {layoutText,textStyle,spacedMeasure} from './typography.js';
 import {worldShape,worldPoint,rotatedContains} from './rotation.js';
 import {pathGlyphs} from './canvas-tools.js';
+import {flipScale} from './flip.js';
 
 // Control characters have no place in a text run and upset some extractors.
 const clean=text=>text.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g,' ');
@@ -40,6 +41,12 @@ export function pdfTextRuns(shapes,box,measure,baselineOf){
   // `local` is in the layer's unrotated space; rotation pivots on its top-left corner.
   const add=(text,local,width,angle,clipToLayer)=>{
    text=clean(text);if(!text.trim()||!(width>0))return;
+   // Keep the words readable: a mirrored run starts where its last glyph is painted.
+   if(shape.flip){
+    const [fx,fy]=flipScale(shape),turn=angle*Math.PI/180;
+    if(fx<0){const end={x:local.x+Math.cos(turn)*width,y:local.y-Math.sin(turn)*width};local={x:2*shape.x+shape.width-end.x,y:end.y};angle=-angle;}
+    if(fy<0){local={x:local.x,y:2*shape.y+shape.height-local.y+size*.7};angle=-angle;}
+   }
    const rad=angle*Math.PI/180,middle={x:local.x+Math.cos(rad)*width/2,y:local.y-Math.sin(rad)*width/2-size*.3};
    if(clipToLayer&&!rotatedContains({...shape,rotation:0},middle))return;
    const start=worldPoint({...own,x:shape.x,y:shape.y},local),center=worldPoint({...own,x:shape.x,y:shape.y},middle);

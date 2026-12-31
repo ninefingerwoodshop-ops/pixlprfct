@@ -26,8 +26,6 @@ export function rotateToAngle(shape,angle){
   layout_item:{...shape.layout_item,fill_width:false,fill_height:false}};
 }
 
-export const rotateQuarterTurn=shape=>rotateToAngle(shape,(shape.rotation??0)-90);
-
 // `byId` lets callers that walk a whole scene index it once instead of per layer.
 export function ancestorsOf(s,shapes,byId=new Map(shapes.map(n=>[n.id,n]))){const chain=[];let p=byId.get(s.parent_id);while(p){chain.push(p);p=byId.get(p.parent_id);}return chain;}
 export function worldShape(s,shapes,byId){let result={...s};for(const p of ancestorsOf(s,shapes,byId)){result={...result,...worldPoint(p,result),rotation:(result.rotation??0)+(p.rotation??0)};}return result;}

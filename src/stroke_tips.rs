@@ -1,7 +1,19 @@
 use crate::Shape;
-pub fn hit(s: &Shape, x: f64, y: f64) -> bool {
+/// An arrowhead or other end mark. Its points are relative to the end of the
+/// path, with the first axis pointing outward.
+pub(crate) struct Tip {
+    pub end: bool,
+    pub kind: String,
+    pub origin: [f64; 2],
+    pub direction: [f64; 2],
+    pub points: Vec<[f64; 2]>,
+    pub closed: bool,
+}
+
+pub(crate) fn tips(s: &Shape) -> Vec<Tip> {
+    let mut found = vec![];
     if s.closed || s.points.len() < 2 || s.appearance.as_ref().is_some_and(|a| !a.stroke_enabled) {
-        return false;
+        return found;
     }
     let world = |p: [f64; 2]| [s.x + p[0] * s.width, s.y + p[1] * s.height];
     let nodes: Vec<_> = s.points.iter().copied().map(world).collect();
@@ -44,16 +56,9 @@ pub fn hit(s: &Shape, x: f64, y: f64) -> bool {
         };
         let len = (p[0] - q[0]).hypot(p[1] - q[1]);
         let u = [(p[0] - q[0]) / len, (p[1] - q[1]) / len];
-        let px = (x - p[0]) * u[0] + (y - p[1]) * u[1];
-        let py = -(x - p[0]) * u[1] + (y - p[1]) * u[0];
         let w = s.stroke_width;
-        if kind == "circle" {
-            if px.hypot(py) <= 2.0 * w {
-                return true;
-            }
-            continue;
-        }
         let (points, closed): (Vec<[f64; 2]>, bool) = match kind {
+            "circle" => (vec![], true),
             "line" => (
                 vec![[-3.0 * w, -3.0 * w], [0.0, 0.0], [-3.0 * w, 3.0 * w]],
                 false,
@@ -86,6 +91,37 @@ pub fn hit(s: &Shape, x: f64, y: f64) -> bool {
             ),
             _ => continue,
         };
+        found.push(Tip {
+            end,
+            kind: kind.into(),
+            origin: p,
+            direction: u,
+            points,
+            closed,
+        });
+    }
+    found
+}
+
+pub fn hit(s: &Shape, x: f64, y: f64) -> bool {
+    let w = s.stroke_width;
+    for Tip {
+        kind,
+        origin: p,
+        direction: u,
+        points,
+        closed,
+        ..
+    } in tips(s)
+    {
+        let px = (x - p[0]) * u[0] + (y - p[1]) * u[1];
+        let py = -(x - p[0]) * u[1] + (y - p[1]) * u[0];
+        if kind == "circle" {
+            if px.hypot(py) <= 2.0 * w {
+                return true;
+            }
+            continue;
+        }
         let mut inside = false;
         for k in 0..if closed {
             points.len()

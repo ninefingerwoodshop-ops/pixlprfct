@@ -25,6 +25,7 @@ mod stacking;
 mod stroke_alignment;
 mod stroke_tips;
 mod text_styles;
+mod transforms;
 mod variables;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,6 +145,11 @@ pub struct Shape {
     /// mask: `alpha`, `vector` or `luminance`. Only used inside a group or frame.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mask: String,
+    /// Mirrors text glyphs, or image, pattern and shader paint, inside the
+    /// layer's box: `horizontal`, `vertical` or `both`. Other geometry is stored
+    /// already mirrored; use `flip_many` to flip a layer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub flip: String,
     #[serde(default = "default_stroke")]
     pub stroke_width: f64,
 }
@@ -1553,6 +1559,7 @@ fn validate(document: &Document) -> Result<(), String> {
         editor_tools::validate(shape)?;
         boolean::validate(shape, &by_id)?;
         masks::validate(shape)?;
+        transforms::validate(shape)?;
     }
     component_properties::validate_properties(document)?;
     paint::validate_sources(&document.shapes)?;
@@ -2680,6 +2687,7 @@ impl Editor {
             closed: false,
             subpaths: vec![],
             boolean: String::new(),
+            flip: String::new(),
             mask: String::new(),
             stroke_width: default_stroke(),
             typography: if kind == "text" {

@@ -482,6 +482,22 @@ export const engineCommands=[
     "returns": "string"
   },
   {
+    "name": "duplicate_move",
+    "readOnly": false,
+    "description": "Array of complete root Shapes at their new x/y, and a drop object {parent, before, cells}: parent null keeps the current parent, before places the copy before that sibling, cells is [[layer ID, column, row]] for a grid. Originals stay in place; one undo step. Returns the copied IDs.",
+    "args": [
+      {
+        "name": "json",
+        "type": "json"
+      },
+      {
+        "name": "drop",
+        "type": "string"
+      }
+    ],
+    "returns": "string"
+  },
+  {
     "name": "duplicate_page",
     "readOnly": false,
     "description": "duplicate page",
@@ -543,6 +559,22 @@ export const engineCommands=[
       }
     ],
     "returns": "number"
+  },
+  {
+    "name": "flip_many",
+    "readOnly": false,
+    "description": "Array of layer IDs and horizontal/vertical. Mirrors the selection around its shared center, including children, text and pictures. Instances with contents, form controls, and grid or wrapping layouts are refused.",
+    "args": [
+      {
+        "name": "json",
+        "type": "json"
+      },
+      {
+        "name": "axis",
+        "type": "string"
+      }
+    ],
+    "returns": "void"
   },
   {
     "name": "frame_selection",
@@ -771,6 +803,18 @@ export const engineCommands=[
       }
     ],
     "returns": "void"
+  },
+  {
+    "name": "outline_strokes",
+    "readOnly": false,
+    "description": "Array of layer IDs. Turns strokes into filled vectors named \"… (Stroke)\"; a shape with a fill keeps it, with the stroke as a new layer above. Looks inside groups; text and frames are skipped. Returns the resulting IDs.",
+    "args": [
+      {
+        "name": "json",
+        "type": "json"
+      }
+    ],
+    "returns": "string"
   },
   {
     "name": "paste_into_frames",
@@ -1301,6 +1345,22 @@ export const engineCommands=[
     "returns": "void"
   },
   {
+    "name": "rotate_many",
+    "readOnly": false,
+    "description": "Array of layer IDs and counter-clockwise degrees. Turns the selection around its shared center.",
+    "args": [
+      {
+        "name": "json",
+        "type": "json"
+      },
+      {
+        "name": "degrees",
+        "type": "number"
+      }
+    ],
+    "returns": "void"
+  },
+  {
     "name": "save_color_style",
     "readOnly": false,
     "description": "Create or update ColorStyle {id,name,description?,paints,color_variables?}. ID 0 creates; layer_id 0 saves without binding; stroke false applies fills, true applies strokes. color_variables maps paint IDs to color variable IDs. Updates propagate across pages.",
@@ -1782,7 +1842,7 @@ export const modelReference={
   "Shape": {
     "file": "src/lib.rs",
     "kind": "struct",
-    "declaration": "#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\npub struct Shape {\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub slot: Option<slots::SlotState>,\n    #[serde(default, skip_serializing_if = \"is_zero_id\")]\n    pub slot_origin: u32,\n    #[serde(default)]\n    pub layout_class: String,\n    #[serde(default)]\n    pub layout_class_generated: bool,\n    #[serde(default)]\n    pub layout_media: Vec<serde_json::Value>,\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub custom_css: String,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub breakpoint_original: Option<serde_json::Value>,\n    #[serde(default)]\n    pub device_chrome: String,\n    #[serde(default)]\n    pub device_chrome_breakpoints: Option<serde_json::Value>,\n    #[serde(default)]\n    pub device_chrome_hidden: bool,\n    #[serde(default)]\n    pub control: Option<Control>,\n    #[serde(default)]\n    pub control_state: String,\n    #[serde(default)]\n    pub behaviors: Vec<Behavior>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub editor_meta: Option<editor_tools::EditorMeta>,\n    #[serde(default)]\n    pub border_widths: Option<[f64; 4]>,\n    #[serde(default)]\n    pub rotation: f64,\n    #[serde(default)]\n    pub aspect_ratio_locked: bool,\n    #[serde(default)]\n    pub variable_bindings: std::collections::BTreeMap<String, u32>,\n    #[serde(default)]\n    pub variable_modes: std::collections::BTreeMap<u32, u32>,\n    pub id: u32,\n    #[serde(default = \"first_page\")]\n    pub page_id: u32,\n    #[serde(default)]\n    pub parent_id: u32,\n    #[serde(default)]\n    pub clip_content: bool,\n    #[serde(default)]\n    pub image: Option<RasterImage>,\n    #[serde(default)]\n    pub constraints: Constraints,\n    #[serde(default)]\n    pub appearance: Option<Appearance>,\n    #[serde(default)]\n    pub auto_layout: Option<AutoLayout>,\n    #[serde(default)]\n    pub layout_grids: Vec<LayoutGrid>,\n    #[serde(default)]\n    pub guide_style: u32,\n    #[serde(default)]\n    pub effect_style: u32,\n    #[serde(default)]\n    pub text_style: u32,\n    #[serde(default)]\n    pub fill_style: u32,\n    #[serde(default)]\n    pub stroke_style: u32,\n    #[serde(default)]\n    pub prototype: Option<Prototype>,\n    #[serde(default)]\n    pub additional_interactions: Vec<Prototype>,\n    #[serde(default)]\n    pub flow_name: String,\n    /// Prototype overflow scrolling for a frame: `none`, `vertical`,\n    /// `horizontal` or `both`. Content beyond the frame scrolls in presentations.\n    #[serde(default = \"no_overflow\", skip_serializing_if = \"is_no_overflow\")]\n    pub overflow_scroll: String,\n    /// Stays in place when the frame directly containing it scrolls.\n    #[serde(default, skip_serializing_if = \"is_not_fixed\")]\n    pub scroll_fixed: bool,\n    #[serde(default)]\n    pub layout_item: LayoutItem,\n    pub kind: String,\n    pub name: String,\n    pub x: f64,\n    pub y: f64,\n    pub width: f64,\n    pub height: f64,\n    pub fill: String,\n    pub text: String,\n    pub hidden: bool,\n    #[serde(default)]\n    pub locked: bool,\n    #[serde(default)]\n    pub component: Option<components::Component>,\n    #[serde(default)]\n    pub typography: Option<Typography>,\n    #[serde(skip)]\n    pub measured_baseline: Option<f64>,\n    #[serde(default)]\n    pub points: Vec<[f64; 2]>,\n    #[serde(default)]\n    pub handles: Vec<[[f64; 2]; 2]>,\n    #[serde(default)]\n    pub closed: bool,\n    /// Further outlines of a compound path, such as holes. `points`, `handles`\n    /// and `closed` describe the first outline.\n    #[serde(default, skip_serializing_if = \"Vec::is_empty\")]\n    pub subpaths: Vec<boolean::Subpath>,\n    /// Set on a group whose children combine into one outline: `union`,\n    /// `subtract`, `intersect` or `exclude`. The outline is derived from them.\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub boolean: String,\n    /// Makes this layer mask the siblings painted above it, up to the next\n    /// mask: `alpha`, `vector` or `luminance`. Only used inside a group or frame.\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub mask: String,\n    #[serde(default = \"default_stroke\")]\n    pub stroke_width: f64,\n}"
+    "declaration": "#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\npub struct Shape {\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub slot: Option<slots::SlotState>,\n    #[serde(default, skip_serializing_if = \"is_zero_id\")]\n    pub slot_origin: u32,\n    #[serde(default)]\n    pub layout_class: String,\n    #[serde(default)]\n    pub layout_class_generated: bool,\n    #[serde(default)]\n    pub layout_media: Vec<serde_json::Value>,\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub custom_css: String,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub breakpoint_original: Option<serde_json::Value>,\n    #[serde(default)]\n    pub device_chrome: String,\n    #[serde(default)]\n    pub device_chrome_breakpoints: Option<serde_json::Value>,\n    #[serde(default)]\n    pub device_chrome_hidden: bool,\n    #[serde(default)]\n    pub control: Option<Control>,\n    #[serde(default)]\n    pub control_state: String,\n    #[serde(default)]\n    pub behaviors: Vec<Behavior>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub editor_meta: Option<editor_tools::EditorMeta>,\n    #[serde(default)]\n    pub border_widths: Option<[f64; 4]>,\n    #[serde(default)]\n    pub rotation: f64,\n    #[serde(default)]\n    pub aspect_ratio_locked: bool,\n    #[serde(default)]\n    pub variable_bindings: std::collections::BTreeMap<String, u32>,\n    #[serde(default)]\n    pub variable_modes: std::collections::BTreeMap<u32, u32>,\n    pub id: u32,\n    #[serde(default = \"first_page\")]\n    pub page_id: u32,\n    #[serde(default)]\n    pub parent_id: u32,\n    #[serde(default)]\n    pub clip_content: bool,\n    #[serde(default)]\n    pub image: Option<RasterImage>,\n    #[serde(default)]\n    pub constraints: Constraints,\n    #[serde(default)]\n    pub appearance: Option<Appearance>,\n    #[serde(default)]\n    pub auto_layout: Option<AutoLayout>,\n    #[serde(default)]\n    pub layout_grids: Vec<LayoutGrid>,\n    #[serde(default)]\n    pub guide_style: u32,\n    #[serde(default)]\n    pub effect_style: u32,\n    #[serde(default)]\n    pub text_style: u32,\n    #[serde(default)]\n    pub fill_style: u32,\n    #[serde(default)]\n    pub stroke_style: u32,\n    #[serde(default)]\n    pub prototype: Option<Prototype>,\n    #[serde(default)]\n    pub additional_interactions: Vec<Prototype>,\n    #[serde(default)]\n    pub flow_name: String,\n    /// Prototype overflow scrolling for a frame: `none`, `vertical`,\n    /// `horizontal` or `both`. Content beyond the frame scrolls in presentations.\n    #[serde(default = \"no_overflow\", skip_serializing_if = \"is_no_overflow\")]\n    pub overflow_scroll: String,\n    /// Stays in place when the frame directly containing it scrolls.\n    #[serde(default, skip_serializing_if = \"is_not_fixed\")]\n    pub scroll_fixed: bool,\n    #[serde(default)]\n    pub layout_item: LayoutItem,\n    pub kind: String,\n    pub name: String,\n    pub x: f64,\n    pub y: f64,\n    pub width: f64,\n    pub height: f64,\n    pub fill: String,\n    pub text: String,\n    pub hidden: bool,\n    #[serde(default)]\n    pub locked: bool,\n    #[serde(default)]\n    pub component: Option<components::Component>,\n    #[serde(default)]\n    pub typography: Option<Typography>,\n    #[serde(skip)]\n    pub measured_baseline: Option<f64>,\n    #[serde(default)]\n    pub points: Vec<[f64; 2]>,\n    #[serde(default)]\n    pub handles: Vec<[[f64; 2]; 2]>,\n    #[serde(default)]\n    pub closed: bool,\n    /// Further outlines of a compound path, such as holes. `points`, `handles`\n    /// and `closed` describe the first outline.\n    #[serde(default, skip_serializing_if = \"Vec::is_empty\")]\n    pub subpaths: Vec<boolean::Subpath>,\n    /// Set on a group whose children combine into one outline: `union`,\n    /// `subtract`, `intersect` or `exclude`. The outline is derived from them.\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub boolean: String,\n    /// Makes this layer mask the siblings painted above it, up to the next\n    /// mask: `alpha`, `vector` or `luminance`. Only used inside a group or frame.\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub mask: String,\n    /// Mirrors text glyphs, or image, pattern and shader paint, inside the\n    /// layer's box: `horizontal`, `vertical` or `both`. Other geometry is stored\n    /// already mirrored; use `flip_many` to flip a layer.\n    #[serde(default, skip_serializing_if = \"String::is_empty\")]\n    pub flip: String,\n    #[serde(default = \"default_stroke\")]\n    pub stroke_width: f64,\n}"
   },
   "Behavior": {
     "file": "src/lib.rs",

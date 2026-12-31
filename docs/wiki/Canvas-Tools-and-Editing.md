@@ -79,10 +79,13 @@ flowchart LR
   ESC[Escape, capture phase] -->|cancelGesture| X[discard preview]
 ```
 
-- **Snapping** — `snapMovement(shapes, box, excluded, zoom, settings, axes, guides)` in [snapping.js](../../web/snapping.js) compares the moving box's start/center/end with every other shape's `paintBounds` within 6 screen pixels, then merges candidates from `snapGuides` ([guide-snap.js](../../web/guide-snap.js)) for visible layout guides of the frame under the box center (respecting clipping ancestors). If nothing snaps and `settings.grid` is on, the position rounds to `settings.increment` (0.1–1000, default 1). Settings come from `normalizeSnapping` and the Snapping dialog. The canvas hint says Alt or Control bypasses snapping; Shift locks movement to the dominant axis. Snap lines are drawn by `drawSnapGuides` (pink dashed).
+- **Snapping** — `snapMovement(shapes, box, excluded, zoom, settings, axes, guides)` in [snapping.js](../../web/snapping.js) compares the moving box's start/center/end with every other shape's `paintBounds` within 6 screen pixels, then merges candidates from `snapGuides` ([guide-snap.js](../../web/guide-snap.js)) for visible layout guides of the frame under the box center (respecting clipping ancestors). If nothing snaps and `settings.grid` is on, the position rounds to `settings.increment` (0.1–1000, default 1). Settings come from `normalizeSnapping` and the Snapping dialog. Control bypasses snapping while moving (Alt or Control while resizing); Shift locks movement to the dominant axis. Snap lines are drawn by `drawSnapGuides` (pink dashed).
 - **Resize** — [resizing.js](../../web/resizing.js): `resizeHandles` (4 corners + 4 edges), `resizeHandleAt` works in the layer's local (unrotated) space, `resizeBox` clamps to ≥1 px, `resizeWorldBox` maps back to world coordinates for rotated layers. `fixedResize(shape, widthChanged, heightChanged)` switches only the edited axis to Fixed sizing (via `sizingPatch`), following the sizing rules. Controls with hug height only expose middle handles (`hasHugControlHeight`). Multi-selection resize is proportional only (README "Current limits").
 - **Rotate** — [rotation.js](../../web/rotation.js): angles are counter-clockwise degrees around the center, normalized to [-180,180). `rotationHandleAt` is a 24 px zone just outside each corner. `rotateFromDrag(s,start,end,snap)` and `rotateToAngle` (inspector) both clear `fill_width/fill_height`. Rust mirrors this in `Shape::visual_bounds` / `unrotate_point` ([src/rotation.rs](../../src/rotation.rs)). Group bounds (`groups::fit`) and layout use visual bounds. Per [frames-auto-layout-comparison.md](../frames-auto-layout-comparison.md), rotating frames/groups and rotated Fill sizing were initially rejected; `tests/container-rotation.test.mjs` now covers container rotation, so verify current behavior there before relying on the doc.
-- **Rectangle transforms** — [rectangle-actions.js](../../web/rectangle-actions.js): `transformRectangle(shape,'rotate'|'horizontal'|'vertical')` bakes quarter-turns and flips into geometry, asymmetric radii and gradient coordinates; `rectangleToVector` converts to a closed `pen` path using the κ = 4(√2−1)/3 circle approximation for corners.
+- **Flip and quarter turns** — [src/transforms.rs](../../src/transforms.rs): `flip_many` and `rotate_many` act on the selection's shared center. A flip is baked into points, corners, gradients, child positions and flow order; only text glyphs and image, pattern or shader paint use `Shape.flip`, painted through [flip.js](../../web/flip.js). Shortcuts and menu entries are in [transform-actions.js](../../web/transform-actions.js).
+- **Drag a copy** — holding Alt while moving calls `duplicate_move`, one undo step; [drag-copy.js](../../web/drag-copy.js) keeps the originals in the preview.
+- **Outline stroke** — `outline_strokes` in [src/boolean.rs](../../src/boolean.rs) expands strokes, dashes and arrowheads to filled vectors.
+- **Edit object** — [rectangle-actions.js](../../web/rectangle-actions.js): `rectangleToVector` converts to a closed `pen` path using the κ = 4(√2−1)/3 circle approximation for corners.
 
 ## Vectors and point editing
 
@@ -222,6 +225,9 @@ Assembled from the global `keydown` handler in [web/app.js](../../web/app.js), m
 |---|---|
 | Mod+Z / Mod+Shift+Z or Mod+Y | Undo / redo (100 steps, `Editor::undo`) |
 | Mod+D | Duplicate |
+| Alt-drag | Drag a copy |
+| Shift+H / Shift+V | Flip horizontal / vertical |
+| Mod+Alt+O | Outline stroke |
 | Mod+S | Save |
 | Mod+C / X / V | Copy / cut / paste layers |
 | Mod+Shift+V | Paste over selection (host permitting) |

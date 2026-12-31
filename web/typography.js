@@ -84,7 +84,8 @@ export function layoutText(shape, measure, baseline=fontBaseline(textStyle(shape
 
 export function escapeXml(value) { return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c])); }
 
-export function textSvg(shape, layout) {
+export const textSvg=(shape,layout)=>flipSvg(shape,textMarkup(shape,layout));
+function textMarkup(shape, layout) {
   const { style, lines, baseline=fontBaseline(layout.style) } = layout;
   if(shape.editor_meta?.text_path){const p=shape.editor_meta.text_path,points=p.reverse?[...p.points].reverse():p.points,d=points.map(([x,y],i)=>(i?'L':'M')+(shape.x+x*shape.width)+' '+(shape.y+y*shape.height)).join(' '),offset=style.align==='center'?50:style.align==='right'?100:p.offset*100;return `<defs><path id="text-path-${shape.id}" d="${d}"/></defs><text ${paintAttributes(shape)} font-family="${escapeXml(style.font_family)}" font-size="${style.font_size}" font-weight="${style.font_weight}"${letterSpacing(style)?` letter-spacing="${letterSpacing(style)}"`:""} text-anchor="${style.align==='center'?'middle':style.align==='right'?'end':'start'}"><textPath href="#text-path-${shape.id}" startOffset="${offset}%">${escapeXml(displayedText(shape.text,style))}</textPath></text>`;}
 
@@ -92,3 +93,4 @@ export function textSvg(shape, layout) {
   return `<clipPath id="clip${shape.id}"><rect x="${shape.x}" y="${shape.y}" width="${shape.width}" height="${shape.height}"/></clipPath><text clip-path="url(#clip${shape.id})" ${paintAttributes(shape)} font-family="${escapeXml(style.font_family)}" font-size="${style.font_size}" font-weight="${style.font_weight}"${letterSpacing(style)?` letter-spacing="${letterSpacing(style)}"`:""} text-anchor="${anchor}" dominant-baseline="alphabetic" xml:space="preserve">${lines.map(line => `<tspan x="${line.x}" y="${line.y+baseline}">${escapeXml(line.text)}</tspan>`).join('')}</text>`;
 }
 import {paintAttributes} from './appearance.js';
+import {flipSvg} from './flip.js';
