@@ -7,10 +7,11 @@ export function selectedPaint(shape,channel){if(!shape)return null;const stack=p
 export function editingPaint(shape,channel){return shape?paintEdit(shape,channel,selectedPaint(shape,channel)?.id):shape;}
 const el=(tag,cls)=>{const n=document.createElement(tag);n.className=cls;return n;};
 const button=(label,glyph,click)=>{const b=el('button','inspector-icon');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.innerHTML=icon(glyph);b.onclick=click;return b;};
-export function installPaintStacks(current,change,{document:read,bind,hosts=null,idPrefix=''}){
+// `source` and `write` receive the channel, so Fill can follow selected words.
+export function installPaintStacks(source,write,{document:read,bind,hosts=null,idPrefix=''}){
  const sync=[],$=id=>editorDOM.getElementById(id);
  for(const channel of hosts?Object.keys(hosts):['fill','stroke']){
-  const fill=channel==='fill',title=fill?'Fill':'Stroke',host=hosts?.[channel]??(fill?$('paint-label').closest('section'):$('stroke-section')),heading=host.querySelector('h3'),header=el('div','paint-section-heading'),list=el('div','paint-stack');host.classList.add('paint-section');list.setAttribute('aria-label',title+' paints');
+  const current=()=>source(channel),change=next=>write(next,channel),fill=channel==='fill',title=fill?'Fill':'Stroke',host=hosts?.[channel]??(fill?$('paint-label').closest('section'):$('stroke-section')),heading=host.querySelector('h3'),header=el('div','paint-section-heading'),list=el('div','paint-stack');host.classList.add('paint-section');list.setAttribute('aria-label',title+' paints');
   const add=button('Add '+channel,'plus',()=>{const s=addPaint(current(),channel);selectPaint(s,channel,paints(s,channel)[0].id);change(s);});add.classList.add('paint-add');heading.before(header);header.append(heading,add);header.after(list);
   if(!hosts){const legacy=el('div','paint-legacy');legacy.hidden=true;legacy.append($(channel+'-enabled'),$(fill?'fill':'stroke-color'),$(channel+'-opacity'));host.append(legacy);
   const settings=el('details','paint-settings');settings.hidden=true;settings.append($(fill?'gradient-controls':'stroke-gradient-controls'));list.after(settings);
@@ -18,8 +19,10 @@ export function installPaintStacks(current,change,{document:read,bind,hosts=null
   else{const dims=el('div','stroke-dimensions');dims.append($('stroke-alignment-row'),$('stroke-width').closest('label'));settings.after(dims);}
   for(const label of [...host.querySelectorAll(':scope > label')])if(!label.querySelector('input,select'))label.remove();
   }
+  const mixed=el('p','setting-note paint-mixed');mixed.textContent='Click + to replace mixed content';mixed.hidden=true;if(fill&&!hosts)list.after(mixed);
   let previous=0,dragged=null;const rows=new Map();
   sync.push(shape=>{
+   if(shape.kind==='text')shape=current()??shape;mixed.hidden=!shape._mixedFill;
    const stack=paints(shape,channel);if(previous!==shape.id){list.replaceChildren();rows.clear();previous=shape.id;}
    for(const [id,row] of rows)if(!stack.some(p=>p.id===id)){row.remove();rows.delete(id);}
    stack.forEach((paint,index)=>{
@@ -44,7 +47,7 @@ export function installPaintStacks(current,change,{document:read,bind,hosts=null
     const mode=paintMode(paint);hex.value=mode==='solid'?paint.color.slice(1).toUpperCase():mode[0].toUpperCase()+mode.slice(1);hex.hidden=!!binding.variable;row.querySelector('.paint-alpha').hidden=!!binding.variable;hex.disabled=mode!=='solid';hex.setAttribute('aria-label',title+' '+(index+1)+' hex');opacity.value=Number((paint.opacity*100).toFixed(2));opacity.setAttribute('aria-label',title+' '+(index+1)+' opacity (%)');picker.setAttribute('aria-label',title+' '+(index+1)+' color picker');picker.style.background=paint.media?.data_url?`center/cover url("${paint.media.kind==='video'?paint.media.poster:paint.media.data_url}")`:paint.shader?.snapshot?`center/cover url("${paint.shader.snapshot}")`:paint.pattern?'repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0/8px 8px':paint.gradient?`linear-gradient(90deg,${paint.gradient.stops.map(s=>s.color+' '+s.position*100+'%').join(',')})`:paint.color;
     for(const [b,label] of [[eye,(paint.visible?'Hide ':'Show ')+channel+' '+(index+1)],[row.querySelector('.paint-remove'),'Remove '+channel+' '+(index+1)],[row.querySelector('.paint-grip'),'Reorder '+channel+' '+(index+1)+' (Arrow Up or Down)']]){b.title=label;b.setAttribute('aria-label',label);}eye.innerHTML=icon(paint.visible?'eye':'eye-off');eye.setAttribute('aria-pressed',String(paint.visible));
     if(list.children[index]!==row)list.insertBefore(row,list.children[index]??null);
-   });host.classList.toggle('paint-empty',!stack.length);add.disabled=stack.length>=64;
+   });host.classList.toggle('paint-empty',!stack.length&&!shape._mixedFill);add.disabled=stack.length>=64;
   });
  }
  return shape=>{if(shape)sync.forEach(fn=>fn(shape));};

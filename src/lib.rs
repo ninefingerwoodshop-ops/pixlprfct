@@ -24,6 +24,7 @@ mod path_split;
 mod stacking;
 mod stroke_alignment;
 mod stroke_tips;
+mod text_ranges;
 mod text_styles;
 mod transforms;
 mod variables;
@@ -150,6 +151,9 @@ pub struct Shape {
     /// already mirrored; use `flip_many` to flip a layer.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub flip: String,
+    /// Styles for part of the text; `typography` is the base style.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_ranges: Vec<text_ranges::TextRange>,
     #[serde(default = "default_stroke")]
     pub stroke_width: f64,
 }
@@ -922,6 +926,11 @@ pub struct Typography {
     pub letter_spacing_unit: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text_case: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    /// Empty, `underline` or `strikethrough`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub decoration: String,
     #[serde(default = "default_vertical_align")]
     pub vertical_align: String,
     #[serde(default = "fixed_text")]
@@ -940,6 +949,8 @@ impl Default for Typography {
             letter_spacing: 0.0,
             letter_spacing_unit: String::new(),
             text_case: String::new(),
+            italic: false,
+            decoration: String::new(),
             sizing: fixed_text(),
             vertical_align: default_vertical_align(),
             font_size: 32.0,
@@ -952,6 +963,9 @@ impl Default for Typography {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 fn fixed_text() -> String {
     "fixed".into()
 }
@@ -1560,6 +1574,7 @@ fn validate(document: &Document) -> Result<(), String> {
         boolean::validate(shape, &by_id)?;
         masks::validate(shape)?;
         transforms::validate(shape)?;
+        text_ranges::validate(shape)?;
     }
     component_properties::validate_properties(document)?;
     paint::validate_sources(&document.shapes)?;
@@ -1961,6 +1976,7 @@ impl Editor {
         starter_defaults::sync(&mut document);
         starter_defaults::sync_dropdown(&mut document);
         variables::resolve(&mut document)?;
+        text_ranges::clamp(&mut document);
         sync_paint_stacks(&mut document);
         validate(&document)?;
         components::validate_links(&document)?;
@@ -1989,6 +2005,7 @@ impl Editor {
         text_styles::resolve(&mut document);
         color_styles::resolve(&mut document);
         variables::resolve(&mut document)?;
+        text_ranges::clamp(&mut document);
         sync_paint_stacks(&mut document);
         let after_sync: std::collections::HashSet<_> = document
             .shapes
@@ -2583,6 +2600,7 @@ impl Editor {
             .next_id
             .max(document.shapes.iter().map(|s| s.id).max().unwrap_or(0) + 1);
         variables::resolve(&mut document)?;
+        text_ranges::clamp(&mut document);
         sync_paint_stacks(&mut document);
         // Upgrade older editable starters once; detached controls stay detached.
         for shape in &mut document.shapes {
@@ -2688,6 +2706,7 @@ impl Editor {
             subpaths: vec![],
             boolean: String::new(),
             flip: String::new(),
+            text_ranges: vec![],
             mask: String::new(),
             stroke_width: default_stroke(),
             typography: if kind == "text" {
@@ -2850,6 +2869,10 @@ impl Editor {
             }
             let id = shape.id;
             starter_defaults::record(
+                document.shapes.iter().find(|s| s.id == id).unwrap(),
+                &mut shape,
+            );
+            text_ranges::follow_text(
                 document.shapes.iter().find(|s| s.id == id).unwrap(),
                 &mut shape,
             );

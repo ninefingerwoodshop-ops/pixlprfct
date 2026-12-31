@@ -13,9 +13,10 @@ import {installStrokePopovers} from './stroke-popovers.js';
 const el=(tag,cls='',text)=>{const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const button=(label,glyph,run)=>{const b=el('button','inspector-icon');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.innerHTML=paintPickerIcon(glyph)||icon(glyph);b.onclick=run;return b;};
 const paintModes=['solid','gradient','pattern','image','video','shader'];
-export function installPaintPopovers({current,change,document:read,bind,saveVariables,hosts=null,idPrefix='',colorStyles=null}){
+export function installPaintPopovers({current:source,change:write,document:read,bind,saveVariables,hosts=null,idPrefix='',colorStyles=null}){
  const $=id=>editorDOM.getElementById(id),sync=[];
  for(const channel of hosts?Object.keys(hosts):['fill','stroke']){
+  const current=()=>source(channel),change=next=>write(next,channel);
   const title=channel==='fill'?'Fill':'Stroke',host=hosts?.[channel]??$(channel==='fill'?'paint-label':'stroke-section').closest('section'),gradient=hosts?el('div'):$(channel==='fill'?'gradient-controls':'stroke-gradient-controls');
   const panel=el('div','paint-popover figma-paint-picker');panel.id=idPrefix+channel+'-paint-popover';panel.setAttribute('popover','auto');panel.setAttribute('role','dialog');panel.setAttribute('aria-label',title+' paint');
   let activeStop=0,identity='',builtMode='',fieldSync=[],playing=false;
@@ -109,5 +110,5 @@ export function installPaintPopovers({current,change,document:read,bind,saveVari
   const variableButton=button('Apply '+channel+' styles and variables','variables',()=>{if(!paints(current(),channel).length)host.querySelector('.paint-add').click();open(true);});variableButton.classList.add('paint-variable-trigger');host.querySelector('.paint-section-heading').insertBefore(variableButton,host.querySelector('.paint-add'));
   activate(false);sync.push(render);
  }
- const syncStroke=hosts?()=>{}:installStrokePopovers(current);return s=>{sync.forEach(fn=>fn());syncStroke(s);};
+ const syncStroke=hosts?()=>{}:installStrokePopovers(source);return s=>{sync.forEach(fn=>fn());syncStroke(s);};
 }

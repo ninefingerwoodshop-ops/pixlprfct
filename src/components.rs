@@ -37,6 +37,7 @@ const FIELDS: &[&str] = &[
     "boolean",
     "mask",
     "flip",
+    "text_ranges",
     "clip_content",
     "overflow_scroll",
     "scroll_fixed",
@@ -261,6 +262,8 @@ fn subfields(field: &str) -> &'static [&'static str] {
             "letter_spacing",
             "letter_spacing_unit",
             "text_case",
+            "italic",
+            "decoration",
             "wrap",
         ],
         "appearance" => &[
@@ -381,10 +384,21 @@ fn apply_overrides(
                 value[field][property] = old[field][property].clone();
             }
         } else {
-            value[path] = serde_json::to_value(previous).unwrap()[path].clone();
+            // Fields left out of the file when empty must be removed, not null.
+            match serde_json::to_value(previous).unwrap().get(path) {
+                Some(kept) => value[path] = kept.clone(),
+                None => {
+                    value.as_object_mut().unwrap().remove(path);
+                }
+            }
         }
     }
     *shape = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    // The main component's ranges describe its own words.
+    let overridden = |field: &str| overrides.iter().any(|path| path == field);
+    if overridden("text") && !overridden("text_ranges") {
+        shape.text_ranges.clear();
+    }
     Ok(())
 }
 
@@ -557,6 +571,8 @@ pub fn record_overrides(old: &Shape, new: &mut Shape) -> Result<(), String> {
             }
             let allowed = match *field {
                 "name" | "text" | "hidden" | "locked" | "control_state" => true,
+                // Ranges move with an edited text; restyling is an appearance change.
+                "text_ranges" => old.text != new.text,
                 "x" | "y" | "width" => master == source,
                 "layout_item" | "auto_layout" if master == source => {
                     let mut before = a[*field].clone();

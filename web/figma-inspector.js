@@ -76,6 +76,7 @@ export function installFigmaInspector({current,change}){
  // Typography uses the same order as the reference. Extra text editing controls
 // are still available, but don't dominate the common formatting controls.
  text.querySelector('.type-label').hidden=true;
+ for(const node of [$('font-weight').closest('label'),$('font-size').closest('label'),$('font-family'),$('paint-label').closest('section')])node.dataset.textRange='';
  const fontGrid=$('font-size').closest('.type-grid');fontGrid.prepend($('font-weight').closest('label'));fontGrid.classList.add('font-style-row');
  $('font-size').setAttribute('aria-label','Font size');$('font-weight').setAttribute('aria-label','Font style');$('font-family').setAttribute('aria-label','Font family');
  const lineLabel=$('line-height').closest('label');lineLabel.firstChild.textContent='Line height';$('line-height').setAttribute('aria-label','Line height (%)');$('line-height').min=50;$('line-height').max=400;$('line-height').step=10;$('line-height').onchange=()=>{const s=current();if(s)change({...s,typography:{...textStyle(s),line_height:Number($('line-height').value)/100}});};
